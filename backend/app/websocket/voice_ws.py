@@ -96,6 +96,7 @@ async def voice_websocket(websocket: WebSocket, conversation_id: str) -> None:
                         tts_provider=session.tts_provider,
                         tts_voice=session.tts_voice,
                         persona=session.persona,
+                        session_state=session,
                         filename=filename,
                     )
                 except asyncio.CancelledError:
@@ -129,6 +130,7 @@ async def voice_websocket(websocket: WebSocket, conversation_id: str) -> None:
                         tts_provider=session.tts_provider,
                         tts_voice=session.tts_voice,
                         persona=session.persona,
+                        session_state=session,
                     )
                 except asyncio.CancelledError:
                     logger.debug("Text turn %s cancelled.", turn_id)
@@ -201,7 +203,11 @@ async def voice_websocket(websocket: WebSocket, conversation_id: str) -> None:
                 session.tts_provider = data.get("tts_provider") or None
                 session.tts_voice = data.get("tts_voice") or None
                 requested_persona = (data.get("persona") or "assistant").strip().lower()
-                session.persona = "companion" if requested_persona == "companion" else "assistant"
+                session.persona = (
+                    requested_persona
+                    if requested_persona in {"assistant", "companion", "margaret"}
+                    else "assistant"
+                )
                 await session.send_json(
                     {
                         "type": "config_ack",

@@ -9,6 +9,7 @@ from app.audio.vad import VoiceActivityDetector
 from app.core.config import get_settings
 from app.emotion.detector import EmotionDetectorService
 from app.services.conversation_service import ConversationService
+from app.services.feedback_service import FeedbackService
 from app.services.memory_service import MemoryService
 from app.services.voice_pipeline import VoicePipelineService
 
@@ -46,6 +47,11 @@ def get_conversation_service() -> ConversationService:
 @lru_cache(maxsize=1)
 def get_memory_service() -> MemoryService:
     return MemoryService()
+
+
+@lru_cache(maxsize=1)
+def get_feedback_service() -> FeedbackService:
+    return FeedbackService(get_settings(), get_conversation_service())
 
 
 @lru_cache(maxsize=1)

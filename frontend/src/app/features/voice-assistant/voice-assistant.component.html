@@ -40,11 +40,12 @@
         <button
           class="persona-pill"
           type="button"
-          [class.active]="settings().persona === 'companion'"
+          [class.active]="settings().persona !== 'assistant'"
+          [class.margaret]="settings().persona === 'margaret'"
           (click)="togglePersona()"
-          title="Switch between Standard MoodAI and Caring Companion Mode"
+          title="Cycle mode: Standard → Caring Mode → Margaret"
         >
-          {{ settings().persona === 'companion' ? 'Caring Mode' : 'Standard' }}
+          {{ personaConfig[settings().persona].pillLabel }}
         </button>
       </div>
 
@@ -211,8 +212,47 @@
         <aside class="transcript-drawer glass-panel">
           <div class="drawer-header">
             <span>Conversation</span>
-            <button class="text-btn" type="button" (click)="createNewConversation()">New</button>
+            <div class="drawer-actions">
+              @if (settings().persona === 'margaret') {
+                <button
+                  class="feedback-btn"
+                  type="button"
+                  [disabled]="messages().length === 0"
+                  (click)="requestClosingFeedback()"
+                >
+                  End session and get feedback
+                </button>
+              } @else {
+                <button class="text-btn" type="button" (click)="createNewConversation()">New</button>
+              }
+            </div>
           </div>
+
+          <!-- Step 5: Non-dismissable Escalation Card -->
+          @if (escalation()) {
+            <div class="escalation-card">
+              <p class="escalation-text">
+                <strong>Out of character.</strong> This looks like real distress, not practice.
+                Speak to your trainer: <strong>{{ trainerName }}, {{ trainerContact }}</strong>.
+              </p>
+              <button class="stop-sim-btn" type="button" (click)="stopSimulation()">
+                Stop simulation
+              </button>
+            </div>
+          }
+
+          <!-- Step 3: Margaret Scenario Card -->
+          @if (settings().persona === 'margaret' && !escalation()) {
+            <div class="scenario-card">
+              <p class="scenario-text">
+                Training scenario. Margaret, 82, mild memory loss, reluctant to shower.
+                You are the care assistant on a home visit.
+              </p>
+              <button class="reset-sim-btn" type="button" (click)="resetMargaretSession()">
+                Reset session
+              </button>
+            </div>
+          }
 
           <div class="messages-scroll" #transcriptScroll>
             @if (messages().length === 0 && !streamingResponse()) {
@@ -224,9 +264,12 @@
             @for (msg of messages(); track msg.id) {
               <div class="msg-bubble" [class.user]="msg.role === 'user'" [class.assistant]="msg.role === 'assistant'">
                 <div class="msg-role">
-                  <span>{{ msg.role === 'user' ? 'You' : 'MoodAI' }}</span>
+                  <span>{{ msg.role === 'user' ? 'You' : (settings().persona === 'margaret' && !escalation() ? 'Margaret' : 'MoodAI') }}</span>
                   @if (msg.role === 'user' && msg.effective_emotion && !msg.emotion_is_uncertain) {
                     <span class="msg-mood">{{ msg.effective_emotion }}</span>
+                  }
+                  @if (msg.role === 'user' && msg.tone) {
+                    <span class="msg-tone" [attr.data-tone]="msg.tone">tone: {{ msg.tone }}</span>
                   }
                   @if (msg.was_interrupted) {
                     <span class="msg-tag">interrupted</span>
@@ -275,6 +318,98 @@
     (close)="settingsOpen.set(false)"
     (configChanged)="applyAudioSettings()"
   />
+
+  <!-- Step 6: Closing Feedback Modal -->
+  @if (feedbackOpen()) {
+    <div class="feedback-overlay" (click)="feedbackOpen.set(false)">
+      <div class="feedback-modal glass-panel" (click)="$event.stopPropagation()">
+        <div class="feedback-header">
+          <h2>Session Feedback</h2>
+          <button class="close-x" type="button" (click)="feedbackOpen.set(false)">✕</button>
+        </div>
+
+        <div class="feedback-body">
+          @if (feedbackLoading()) {
+            <p class="feedback-loading">Reviewing your conversation with Margaret…</p>
+          } @else {
+            @if (feedbackResult(); as f) {
+              @if (f.raw) {
+                <div class="feedback-section">
+                  <p class="plain-text">{{ f.raw }}</p>
+                </div>
+              } @else {
+                <div class="score-grid">
+                  <div class="score-card">
+                    <div class="score-top">
+                      <span class="score-name">Communication</span>
+                      <span class="score-val">{{ f.communication?.score }}/5</span>
+                    </div>
+                    <p>{{ f.communication?.reason }}</p>
+                  </div>
+                  <div class="score-card">
+                    <div class="score-top">
+                      <span class="score-name">Consent</span>
+                      <span class="score-val">{{ f.consent?.score }}/5</span>
+                    </div>
+                    <p>{{ f.consent?.reason }}</p>
+                  </div>
+                  <div class="score-card">
+                    <div class="score-top">
+                      <span class="score-name">Dignity</span>
+                      <span class="score-val">{{ f.dignity?.score }}/5</span>
+                    </div>
+                    <p>{{ f.dignity?.reason }}</p>
+                  </div>
+                </div>
+
+                @if (f.strengths?.length) {
+                  <div class="feedback-section">
+                    <h3>Strengths</h3>
+                    <ul>
+                      @for (s of f.strengths; track $index) {
+                        <li>{{ s }}</li>
+                      }
+                    </ul>
+                  </div>
+                }
+
+                @if (f.improvements?.length) {
+                  <div class="feedback-section">
+                    <h3>Improvements</h3>
+                    <ul>
+                      @for (im of f.improvements; track $index) {
+                        <li>{{ im }}</li>
+                      }
+                    </ul>
+                  </div>
+                }
+
+                @if (f.quotes?.length) {
+                  <div class="feedback-section">
+                    <h3>Quotes from transcript</h3>
+                    <ul>
+                      @for (q of f.quotes; track $index) {
+                        <li><strong>Turn {{ q.turn }}:</strong> “{{ q.quote }}”</li>
+                      }
+                    </ul>
+                  </div>
+                }
+              }
+            }
+          }
+        </div>
+
+        <div class="feedback-footer">
+          <button class="fb-btn secondary" type="button" [disabled]="!feedbackResult()" (click)="copyFeedbackAsText()">
+            Copy as text
+          </button>
+          <button class="fb-btn primary" type="button" (click)="feedbackOpen.set(false)">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 
   <!-- Toast Notifications -->
   <div class="toast-stack">

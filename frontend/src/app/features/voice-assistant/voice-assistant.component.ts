@@ -13,6 +13,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { getEmotionTheme } from '../../core/config/emotion-theme.config';
+import {
+  PERSONA_CONFIG,
+  PERSONA_DEFAULT_VOICES,
+  PERSONA_ORDER,
+} from '../../core/config/persona.config';
+import { environment } from '../../../environments/environment';
 import { ConversationSummary, Message } from '../../core/models/conversation.model';
 import { EmotionResult } from '../../core/models/emotion.model';
 import { ProviderStatus, VoiceUIState } from '../../core/models/voice-state.model';
@@ -66,6 +72,16 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   readonly messages = signal<Message[]>([]);
   readonly uiState = signal<VoiceUIState>('idle');
   readonly latestEmotion = signal<EmotionResult | null>(null);
+  readonly lastTone = signal<string | null>(null);
+  readonly escalation = signal<{ level: number; reasons: string[] } | null>(null);
+  readonly feedbackLoading = signal<boolean>(false);
+  readonly feedbackResult = signal<any | null>(null);
+  readonly feedbackOpen = signal<boolean>(false);
+
+  readonly trainerName = environment.trainerName;
+  readonly trainerContact = environment.trainerContact;
+  readonly personaConfig = PERSONA_CONFIG;
+
   readonly liveTranscript = signal<string>('');
   readonly streamingResponse = signal<string>('');
   readonly providerStatus = signal<ProviderStatus | null>(null);
@@ -184,15 +200,101 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   }
 
   togglePersona(): void {
-    const next = this.settings().persona === 'companion' ? 'assistant' : 'companion';
-    this.settingsService.update({ persona: next });
+    const current = this.settings().persona;
+    const idx = PERSONA_ORDER.indexOf(current);
+    const next = PERSONA_ORDER[(idx + 1) % PERSONA_ORDER.length];
+    const nextConfig = PERSONA_CONFIG[next];
+    const currentVoice = this.settings().ttsVoice;
+
+    // Update voice to the mode's default only if the current voice is one of the mode defaults
+    const patch: any = { persona: next };
+    if (PERSONA_DEFAULT_VOICES.has(currentVoice)) {
+      patch.ttsVoice = nextConfig.defaultVoice;
+    }
+
+    this.settingsService.update(patch);
+    if (next !== 'margaret') {
+      this.escalation.set(null);
+      this.lastTone.set(null);
+    }
     this.applyAudioSettings();
-    this.notify.show(
-      next === 'companion'
-        ? 'Caring Companion Mode on — calm, patient, slower voice.'
-        : 'Switched to Standard MoodAI Mode.',
-      'info',
-      3200
+    this.notify.show(`Switched to ${nextConfig.label}.`, 'info', 3000);
+  }
+
+  resetMargaretSession(): void {
+    this.stopAIResponse(false);
+    this.escalation.set(null);
+    this.lastTone.set(null);
+    this.feedbackResult.set(null);
+    this.feedbackOpen.set(false);
+    this.startLocalDraft();
+    this.notify.show('Margaret session reset.', 'info', 2500);
+  }
+
+  stopSimulation(): void {
+    this.stopAIResponse(false);
+    this.escalation.set(null);
+    this.lastTone.set(null);
+    this.feedbackResult.set(null);
+    this.feedbackOpen.set(false);
+    this.settingsService.update({
+      persona: 'assistant',
+      ttsVoice: PERSONA_CONFIG.assistant.defaultVoice,
+    });
+    this.startLocalDraft();
+    this.notify.show('Simulation stopped. Returned to Standard mode.', 'info', 3000);
+  }
+
+  requestClosingFeedback(): void {
+    const convId = this.activeConversationId();
+    if (!convId) {
+      this.notify.show('Have a short conversation with Margaret first.', 'info');
+      return;
+    }
+    this.feedbackLoading.set(true);
+    this.feedbackOpen.set(true);
+    this.api.getFeedback(convId).subscribe({
+      next: (res) => {
+        this.feedbackResult.set(res);
+        this.feedbackLoading.set(false);
+      },
+      error: (err) => {
+        this.feedbackLoading.set(false);
+        this.feedbackResult.set({ raw: err?.message || 'Could not generate feedback right now.' });
+      },
+    });
+  }
+
+  copyFeedbackAsText(): void {
+    const f = this.feedbackResult();
+    if (!f) return;
+    let text = '';
+    if (f.raw) {
+      text = `MoodAI Feedback\n\n${f.raw}`;
+    } else {
+      const strengths = (f.strengths || []).map((s: string) => `- ${s}`).join('\n');
+      const improvements = (f.improvements || []).map((s: string) => `- ${s}`).join('\n');
+      const quotes = (f.quotes || []).map((q: any) => `- Turn ${q.turn}: "${q.quote}"`).join('\n');
+      text = [
+        'Margaret Practice — Closing Feedback',
+        '',
+        `Communication: ${f.communication?.score}/5 — ${f.communication?.reason}`,
+        `Consent: ${f.consent?.score}/5 — ${f.consent?.reason}`,
+        `Dignity: ${f.dignity?.score}/5 — ${f.dignity?.reason}`,
+        '',
+        'Strengths:',
+        strengths || '- (none)',
+        '',
+        'Improvements:',
+        improvements || '- (none)',
+        '',
+        'Quotes:',
+        quotes || '- (none)',
+      ].join('\n');
+    }
+    navigator.clipboard?.writeText(text).then(
+      () => this.notify.show('Feedback copied to clipboard.', 'success', 2500),
+      () => this.notify.show('Could not copy feedback.', 'error')
     );
   }
 
@@ -209,11 +311,12 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     }
     this.api.listConversations().subscribe({
       next: (list) => {
-        this.conversations.set(list);
+        const nonEmpty = list.filter((c) => c.message_count > 0 || c.id === this.activeConversationId());
+        this.conversations.set(nonEmpty);
         this.conversationsLoading.set(false);
         if (selectFirst) {
-          if (list.length > 0) {
-            this.selectConversation(list[0].id);
+          if (nonEmpty.length > 0) {
+            this.selectConversation(nonEmpty[0].id);
           } else {
             this.startLocalDraft();
           }
@@ -242,6 +345,10 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     this.liveTranscript.set('');
     this.streamingResponse.set('');
     this.latestEmotion.set(null);
+    this.lastTone.set(null);
+    this.escalation.set(null);
+    this.feedbackResult.set(null);
+    this.feedbackOpen.set(false);
     this.errorBanner.set(null);
     this.uiState.set(this.micActive() && !this.micMuted() ? 'listening' : 'idle');
   }
@@ -437,6 +544,30 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
 
       case 'emotion':
         this.latestEmotion.set(payload as EmotionResult);
+        break;
+
+      case 'tone':
+        if (payload.tone) {
+          this.lastTone.set(payload.tone);
+          // Attach tone chip directly to the most recent user message bubble
+          this.messages.update((list) => {
+            const copy = [...list];
+            for (let i = copy.length - 1; i >= 0; i--) {
+              if (copy[i].role === 'user') {
+                copy[i] = { ...copy[i], tone: payload.tone };
+                break;
+              }
+            }
+            return copy;
+          });
+        }
+        break;
+
+      case 'escalation':
+        this.escalation.set({
+          level: payload.level ?? 2,
+          reasons: Array.isArray(payload.reasons) ? payload.reasons : [],
+        });
         break;
 
       case 'transcription':

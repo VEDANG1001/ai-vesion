@@ -59,6 +59,9 @@ class LLMService:
         is_uncertain: bool,
         personal_memories: Sequence[str] = (),
         persona: str = "assistant",
+        tone: str | None = None,
+        escalated: bool = False,
+        trainer_contact: str = "",
     ) -> list[dict[str, str]]:
         messages = build_system_messages(
             detected_emotion=detected_emotion,
@@ -68,6 +71,9 @@ class LLMService:
             is_uncertain=is_uncertain,
             personal_memories=personal_memories,
             persona=persona,
+            tone=tone,
+            escalated=escalated,
+            trainer_contact=trainer_contact,
         )
         for item in history[-self.settings.conversation_context_limit :]:
             role = item.get("role", "user")
@@ -112,6 +118,9 @@ class LLMService:
         is_uncertain: bool = True,
         personal_memories: Sequence[str] = (),
         persona: str = "assistant",
+        tone: str | None = None,
+        escalated: bool = False,
+        trainer_contact: str = "",
     ) -> str:
         """Generate a complete emotion-aware response with automatic Gemini quota fallback."""
         client = self._get_client()
@@ -125,6 +134,9 @@ class LLMService:
             is_uncertain=is_uncertain,
             personal_memories=personal_memories,
             persona=persona,
+            tone=tone,
+            escalated=escalated,
+            trainer_contact=trainer_contact,
         )
         last_exc: Exception | None = None
         for model in self._candidate_models():
@@ -166,6 +178,9 @@ class LLMService:
         is_uncertain: bool = True,
         personal_memories: Sequence[str] = (),
         persona: str = "assistant",
+        tone: str | None = None,
+        escalated: bool = False,
+        trainer_contact: str = "",
     ) -> AsyncIterator[str]:
         """Yield LLM response text deltas in real time with automatic Gemini quota fallback."""
         client = self._get_client()
@@ -179,6 +194,9 @@ class LLMService:
             is_uncertain=is_uncertain,
             personal_memories=personal_memories,
             persona=persona,
+            tone=tone,
+            escalated=escalated,
+            trainer_contact=trainer_contact,
         )
         last_exc: Exception | None = None
         for model in self._candidate_models():
@@ -190,8 +208,19 @@ class LLMService:
                     temperature=self.settings.llm_temperature,
                     max_tokens=self.settings.llm_max_tokens,
                     stream=True,
+                    stream_options={"include_usage": True},
                 )
                 async for chunk in stream:
+                    usage = getattr(chunk, "usage", None)
+                    if usage is not None:
+                        logger.info(
+                            "LLM usage (model=%s, persona=%s): prompt_tokens=%s completion_tokens=%s total_tokens=%s",
+                            model,
+                            persona,
+                            getattr(usage, "prompt_tokens", None),
+                            getattr(usage, "completion_tokens", None),
+                            getattr(usage, "total_tokens", None),
+                        )
                     if not chunk.choices:
                         continue
                     delta = chunk.choices[0].delta

@@ -68,4 +68,9 @@ export class ApiService {
   clearMemories(): Observable<{ cleared: boolean }> {
     return this.http.delete<{ cleared: boolean }>(`${this.base}/memory`);
   }
+
+  // Closing feedback rubric (Margaret training session)
+  getFeedback(conversationId: string): Observable<any> {
+    return this.http.post<any>(`${this.base}/feedback`, { conversation_id: conversationId });
+  }
 }

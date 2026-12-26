@@ -60,9 +60,12 @@ import { ProviderStatus, VoiceOption } from '../../core/models/voice-state.model
                 >
                   <option value="assistant">MoodAI Standard (concise, direct)</option>
                   <option value="companion">Caring Companion (patient, gentle, elder-friendly)</option>
+                  <option value="margaret">Margaret (82, care training scenario)</option>
                 </select>
                 <span class="label-desc">
-                  @if (settings().persona === 'companion') {
+                  @if (settings().persona === 'margaret') {
+                    Training scenario: Margaret, 82, mild memory loss, reluctant to shower. You are the care assistant on a home visit.
+                  } @else if (settings().persona === 'companion') {
                     Warm, calm, mature young-adult tone with slower, clearer speech and respectful care. Encourages contacting trusted people or professionals in emergencies.
                   } @else {
                     Fast, direct, emotion-aware conversational assistant.
@@ -495,7 +498,7 @@ export class SettingsPanelComponent implements OnInit {
   loadMemoryState(): void {
     this.api.getMemoryState().subscribe({
       next: (state) => this.memoryState.set(state),
-      error: () => {},
+      error: () => { },
     });
   }
 

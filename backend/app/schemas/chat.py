@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.emotion import EmotionLabel
 
-PersonaMode = Literal["assistant", "companion"]
+PersonaMode = Literal["assistant", "companion", "margaret"]
 
 
 class ChatRespondRequest(BaseModel):

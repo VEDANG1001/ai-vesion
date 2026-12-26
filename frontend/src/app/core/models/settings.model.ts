@@ -1,4 +1,4 @@
-export type PersonaMode = 'assistant' | 'companion';
+export type PersonaMode = 'assistant' | 'companion' | 'margaret';
 
 export interface MoodAISettings {
   persona: PersonaMode;

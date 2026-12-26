@@ -10,6 +10,8 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.llm import LLMService
+from app.ai.safety import assess_distress
+from app.ai.tone import classify_student_tone
 from app.ai.tts import TTSService
 from app.audio.stt import SpeechToTextService
 from app.core.exceptions import MoodAIError
@@ -56,6 +58,7 @@ class VoicePipelineService:
         tts_provider: str | None = None,
         tts_voice: str | None = None,
         persona: str = "assistant",
+        session_state=None,
         filename: str = "utterance.wav",
     ) -> None:
         """
@@ -149,6 +152,7 @@ class VoicePipelineService:
             tts_provider=tts_provider,
             tts_voice=tts_voice,
             persona=persona,
+            session_state=session_state,
         )
 
     async def process_text_turn(
@@ -162,6 +166,7 @@ class VoicePipelineService:
         tts_provider: str | None = None,
         tts_voice: str | None = None,
         persona: str = "assistant",
+        session_state=None,
     ) -> None:
         """Handle a typed text message over the same real-time LLM + TTS streaming pipeline."""
         started = time.perf_counter()
@@ -194,6 +199,7 @@ class VoicePipelineService:
             tts_provider=tts_provider,
             tts_voice=tts_voice,
             persona=persona,
+            session_state=session_state,
         )
 
     async def _run_llm_and_tts(
@@ -209,6 +215,7 @@ class VoicePipelineService:
         tts_provider: str | None,
         tts_voice: str | None,
         persona: str = "assistant",
+        session_state=None,
     ) -> None:
         # Load recent conversation history + optional consented personal memories
         history = await self.conversations.get_recent_history(
@@ -246,6 +253,64 @@ class VoicePipelineService:
                 }
             )
 
+        # Step 4 & Step 5: Tone classification + real distress escalation in Margaret mode
+        student_tone: str | None = None
+        is_escalated = bool(getattr(session_state, "escalated", False)) if session_state else False
+
+        if persona == "margaret":
+            recent_rates = list(getattr(session_state, "recent_speech_rates", [])) if session_state else []
+            recent_emotions = list(getattr(session_state, "recent_emotions", [])) if session_state else []
+
+            student_tone = classify_student_tone(emotion_result, recent_rates)
+
+            # Record current speech rate & emotion into session history
+            if session_state is not None:
+                if emotion_result.acoustic_features is not None:
+                    rate = emotion_result.acoustic_features.speech_rate_proxy
+                    if rate > 0:
+                        session_state.recent_speech_rates.append(rate)
+                        session_state.recent_speech_rates = session_state.recent_speech_rates[-10:]
+                session_state.recent_emotions.append(
+                    (emotion_result.effective_emotion, emotion_result.intensity, emotion_result.confidence)
+                )
+                session_state.recent_emotions = session_state.recent_emotions[-10:]
+
+            await send_event(
+                {
+                    "type": "tone",
+                    "turn_id": turn_id,
+                    "payload": {"tone": student_tone},
+                }
+            )
+
+            if not is_escalated:
+                distress = assess_distress(user_text, emotion_result, recent_emotions)
+                if distress.level == 1:
+                    logger.warning(
+                        "Distress level 1 signal in conversation %s: %s",
+                        conversation_id,
+                        distress.reasons,
+                    )
+                elif distress.level == 2:
+                    is_escalated = True
+                    if session_state is not None:
+                        session_state.escalated = True
+                    logger.warning(
+                        "Distress LEVEL 2 escalation in conversation %s: %s",
+                        conversation_id,
+                        distress.reasons,
+                    )
+                    await send_event(
+                        {
+                            "type": "escalation",
+                            "turn_id": turn_id,
+                            "payload": {
+                                "level": 2,
+                                "reasons": distress.reasons,
+                            },
+                        }
+                    )
+
         await send_event({"type": "state", "turn_id": turn_id, "payload": {"state": "thinking"}})
 
         effective_emotion: EmotionLabel = emotion_result.effective_emotion
@@ -262,12 +327,19 @@ class VoicePipelineService:
 
         async def _tts_worker() -> None:
             nonlocal audio_chunk_index, first_audio_sent
-            # Gently unhurried, clear pace in Caring Companion Mode (without dragging)
-            speed_override = (
-                round(max(0.89, min(0.96, voice_profile.speed * 0.94)), 2)
-                if persona == "companion"
-                else None
-            )
+            # Step 3 & Step 5: Margaret speaks at 0.90; on escalation break out to default voice pace
+            if is_escalated:
+                speed_override = None
+                chosen_voice = None
+            elif persona == "margaret":
+                speed_override = 0.90
+                chosen_voice = tts_voice
+            elif persona == "companion":
+                speed_override = round(max(0.89, min(0.96, voice_profile.speed * 0.94)), 2)
+                chosen_voice = tts_voice
+            else:
+                speed_override = None
+                chosen_voice = tts_voice
             while True:
                 sentence = await tts_queue.get()
                 if sentence is None:
@@ -279,9 +351,9 @@ class VoicePipelineService:
                 try:
                     audio_bytes, mime_type = await self.tts.synthesize(
                         text=sentence,
-                        emotion=effective_emotion,
-                        intensity=emotion_result.intensity,
-                        voice=tts_voice,
+                        emotion="neutral" if is_escalated else effective_emotion,
+                        intensity=0.3 if is_escalated else emotion_result.intensity,
+                        voice=chosen_voice,
                         provider=tts_provider,
                         speed_override=speed_override,
                     )
@@ -338,6 +410,8 @@ class VoicePipelineService:
                 is_uncertain=emotion_result.is_uncertain,
                 personal_memories=memory_texts,
                 persona=persona,
+                tone=student_tone,
+                escalated=is_escalated,
             ):
                 if cancel_event.is_set():
                     was_interrupted = True

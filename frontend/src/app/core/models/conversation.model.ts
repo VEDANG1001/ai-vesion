@@ -8,6 +8,7 @@ export interface Message {
   emotion_confidence?: number | null;
   emotion_intensity?: number | null;
   emotion_is_uncertain?: boolean;
+  tone?: string | null;
   was_interrupted?: boolean;
   latency_ms?: number | null;
   created_at: string;

@@ -21,6 +21,9 @@ class VoiceSession:
     tts_provider: str | None = None
     tts_voice: str | None = None
     persona: str = "assistant"
+    escalated: bool = False
+    recent_speech_rates: list[float] = field(default_factory=list)
+    recent_emotions: list[tuple[str, float, float]] = field(default_factory=list)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def send_json(self, message: dict) -> None:

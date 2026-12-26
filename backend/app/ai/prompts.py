@@ -2,6 +2,7 @@
 
 from typing import Sequence
 
+from app.ai.personas import ESCALATION_PROMPT, MARGARET_PROMPT, TONE_GUIDANCE
 from app.schemas.emotion import EmotionLabel
 
 MOODAI_SYSTEM_PROMPT = """You are MoodAI, an intelligent, natural, real-time voice assistant.
@@ -87,6 +88,13 @@ EMOTION_TONE_GUIDANCE: dict[EmotionLabel, str] = {
 }
 
 
+PERSONA_PROMPTS: dict[str, str] = {
+    "assistant": MOODAI_SYSTEM_PROMPT,
+    "companion": CARING_COMPANION_PROMPT,
+    "margaret": MARGARET_PROMPT,
+}
+
+
 def build_system_messages(
     detected_emotion: EmotionLabel,
     effective_emotion: EmotionLabel,
@@ -95,10 +103,23 @@ def build_system_messages(
     is_uncertain: bool,
     personal_memories: Sequence[str] = (),
     persona: str = "assistant",
+    tone: str | None = None,
+    escalated: bool = False,
+    trainer_contact: str = "",
 ) -> list[dict[str, str]]:
     """Build the system prompt plus per-turn vocal emotion and optional memory context."""
-    base_prompt = CARING_COMPANION_PROMPT if persona == "companion" else MOODAI_SYSTEM_PROMPT
+    if escalated:
+        escalation_content = ESCALATION_PROMPT
+        if trainer_contact:
+            escalation_content += f"\n\nTrainer contact: {trainer_contact}"
+        return [{"role": "system", "content": escalation_content}]
+
+    base_prompt = PERSONA_PROMPTS.get(persona, MOODAI_SYSTEM_PROMPT)
     messages: list[dict[str, str]] = [{"role": "system", "content": base_prompt}]
+
+    if persona == "margaret" and tone:
+        tone_note = TONE_GUIDANCE.get(tone, TONE_GUIDANCE["neutral"])
+        messages.append({"role": "system", "content": f"[Student tone guidance]\n{tone_note}"})
 
     if is_uncertain:
         emotion_context = (

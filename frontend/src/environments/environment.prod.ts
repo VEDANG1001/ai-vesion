@@ -10,4 +10,6 @@ export const environment = {
   production: true,
   apiBaseUrl: `${BACKEND_ORIGIN}/api/v1`,
   wsBaseUrl: `${wsOrigin}/ws/voice`,
+  trainerName: 'Your Training Supervisor',
+  trainerContact: 'Contact your assigned care-training coordinator immediately.',
 };
