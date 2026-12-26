@@ -9,8 +9,31 @@ from app.ai.prompts import build_system_messages
 from app.core.config import Settings
 from app.core.exceptions import ConfigurationError, ProviderError
 from app.schemas.emotion import EmotionLabel
+from app.schemas.usage import UsageReport
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_usage_report(usage_obj) -> UsageReport:
+    """Read token counts from OpenAI-compat usage or Gemini usage_metadata safely."""
+    if usage_obj is None:
+        return UsageReport(0, 0, 0)
+    in_tok = int(
+        getattr(usage_obj, "prompt_token_count", None)
+        or getattr(usage_obj, "prompt_tokens", None)
+        or 0
+    )
+    out_tok = int(
+        getattr(usage_obj, "candidates_token_count", None)
+        or getattr(usage_obj, "completion_tokens", None)
+        or 0
+    )
+    total_tok = int(
+        getattr(usage_obj, "total_token_count", None)
+        or getattr(usage_obj, "total_tokens", None)
+        or (in_tok + out_tok)
+    )
+    return UsageReport(input_tokens=in_tok, output_tokens=out_tok, total_tokens=total_tok)
 
 
 class LLMService:
@@ -19,6 +42,7 @@ class LLMService:
     def __init__(self, settings: Settings):
         self.settings = settings
         self._client: AsyncOpenAI | None = None
+        self.last_usage: UsageReport = UsageReport(0, 0, 0)
 
     def _get_client(self) -> AsyncOpenAI:
         if self.settings.llm_provider == "gemini":
@@ -121,6 +145,7 @@ class LLMService:
         tone: str | None = None,
         escalated: bool = False,
         trainer_contact: str = "",
+        usage_out: UsageReport | None = None,
     ) -> str:
         """Generate a complete emotion-aware response with automatic Gemini quota fallback."""
         client = self._get_client()
@@ -147,6 +172,16 @@ class LLMService:
                     temperature=self.settings.llm_temperature,
                     max_tokens=self.settings.llm_max_tokens,
                 )
+                raw_usage = getattr(completion, "usage_metadata", None) or getattr(
+                    completion, "usage", None
+                )
+                report = _extract_usage_report(raw_usage)
+                self.last_usage = report
+                if usage_out is not None:
+                    usage_out.input_tokens = report.input_tokens
+                    usage_out.output_tokens = report.output_tokens
+                    usage_out.total_tokens = report.total_tokens
+                logger.info("LLM UsageReport (generate, model=%s, persona=%s): %s", model, persona, report)
                 return (completion.choices[0].message.content or "").strip()
             except Exception as exc:
                 last_exc = exc
@@ -181,6 +216,7 @@ class LLMService:
         tone: str | None = None,
         escalated: bool = False,
         trainer_contact: str = "",
+        usage_out: UsageReport | None = None,
     ) -> AsyncIterator[str]:
         """Yield LLM response text deltas in real time with automatic Gemini quota fallback."""
         client = self._get_client()
@@ -201,6 +237,7 @@ class LLMService:
         last_exc: Exception | None = None
         for model in self._candidate_models():
             yielded_any = False
+            last_raw_usage = None
             try:
                 stream = await client.chat.completions.create(
                     model=model,
@@ -211,22 +248,25 @@ class LLMService:
                     stream_options={"include_usage": True},
                 )
                 async for chunk in stream:
-                    usage = getattr(chunk, "usage", None)
-                    if usage is not None:
-                        logger.info(
-                            "LLM usage (model=%s, persona=%s): prompt_tokens=%s completion_tokens=%s total_tokens=%s",
-                            model,
-                            persona,
-                            getattr(usage, "prompt_tokens", None),
-                            getattr(usage, "completion_tokens", None),
-                            getattr(usage, "total_tokens", None),
-                        )
+                    chunk_usage = getattr(chunk, "usage_metadata", None) or getattr(
+                        chunk, "usage", None
+                    )
+                    if chunk_usage is not None:
+                        last_raw_usage = chunk_usage
                     if not chunk.choices:
                         continue
                     delta = chunk.choices[0].delta
                     if delta and delta.content:
                         yielded_any = True
                         yield delta.content
+
+                report = _extract_usage_report(last_raw_usage)
+                self.last_usage = report
+                if usage_out is not None:
+                    usage_out.input_tokens = report.input_tokens
+                    usage_out.output_tokens = report.output_tokens
+                    usage_out.total_tokens = report.total_tokens
+                logger.info("LLM UsageReport (stream, model=%s, persona=%s): %s", model, persona, report)
                 return
             except Exception as exc:
                 last_exc = exc

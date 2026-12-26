@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api import audio, chat, conversations, emotion, feedback, health, memory
+from app.api import audio, chat, conversations, emotion, feedback, health, memory, usage
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(health.router)
@@ -12,3 +12,4 @@ api_v1_router.include_router(chat.router)
 api_v1_router.include_router(audio.router)
 api_v1_router.include_router(memory.router)
 api_v1_router.include_router(feedback.router)
+api_v1_router.include_router(usage.router)

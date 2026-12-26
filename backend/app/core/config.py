@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     llm_max_tokens: int = Field(default=350, ge=32, le=4096)
     conversation_context_limit: int = Field(default=20, ge=2, le=100)
 
+    # Token pricing & local session budget (never hardcoded — set in env vars)
+    gemini_input_rate_per_mtok: float = Field(default=0.0, ge=0.0)
+    gemini_output_rate_per_mtok: float = Field(default=0.0, ge=0.0)
+    session_token_budget: int = Field(default=20000, ge=0)
+
     # Speech-to-Text
     stt_provider: Literal["openai_whisper", "gemini", "faster_whisper"] = "gemini"
     stt_model: str = "whisper-1"

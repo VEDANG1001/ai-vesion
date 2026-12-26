@@ -18,8 +18,10 @@ from app.core.exceptions import MoodAIError
 from app.emotion.detector import EmotionDetectorService
 from app.emotion.taxonomy import get_voice_profile
 from app.schemas.emotion import EmotionLabel, EmotionResult
+from app.schemas.usage import UsageReport
 from app.services.conversation_service import ConversationService
 from app.services.memory_service import MemoryService
+from app.services.usage_service import increment_conversation_usage
 
 logger = logging.getLogger(__name__)
 
@@ -398,6 +400,7 @@ class VoicePipelineService:
                     tts_queue.task_done()
 
         tts_task = asyncio.create_task(_tts_worker())
+        turn_usage = UsageReport()
 
         try:
             async for delta in self.llm.stream(
@@ -412,6 +415,7 @@ class VoicePipelineService:
                 persona=persona,
                 tone=student_tone,
                 escalated=is_escalated,
+                usage_out=turn_usage,
             ):
                 if cancel_event.is_set():
                     was_interrupted = True
@@ -497,8 +501,13 @@ class VoicePipelineService:
                 latency_ms=latency_ms,
             )
             assistant_message_id = assistant_msg.id
+            usage_payload = await increment_conversation_usage(
+                db, conversation_id, turn_usage, self.llm.settings
+            )
+            await send_event({"type": "usage", "payload": usage_payload})
         else:
             assistant_message_id = None
+            usage_payload = None
 
         await send_event(
             {
@@ -511,6 +520,7 @@ class VoicePipelineService:
                     "effective_emotion": effective_emotion,
                     "was_interrupted": was_interrupted,
                     "latency_ms": latency_ms,
+                    "usage": usage_payload,
                 },
             }
         )

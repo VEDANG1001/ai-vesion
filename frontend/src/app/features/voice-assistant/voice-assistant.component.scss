@@ -84,6 +84,72 @@
   box-shadow: 0 0 14px rgba(251, 191, 36, 0.2);
 }
 
+/* Token & Cost Meter Chip + Popover */
+.usage-anchor {
+  position: relative;
+}
+
+.usage-chip {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.usage-chip:hover,
+.usage-chip:focus-visible {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.usage-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(260px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(12, 17, 30, 0.97);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.usage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-row strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.usage-note {
+  margin: 4px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
 .icon-btn {
   width: 36px;
   height: 36px;
@@ -736,5 +802,13 @@
 
   .top-bar {
     padding: 12px 12px;
+  }
+
+  .usage-popover {
+    position: fixed;
+    top: 62px;
+    left: 12px;
+    right: 12px;
+    width: auto;
   }
 }

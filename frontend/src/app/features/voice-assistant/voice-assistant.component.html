@@ -1,4 +1,4 @@
-<div class="app-shell">
+<div class="app-shell" (click)="usagePopoverOpen() ? closeUsagePopover() : null">
   <!-- Conversation Sidebar -->
   <app-conversation-sidebar
     [conversations]="conversations()"
@@ -56,6 +56,48 @@
             [showDetails]="settings().showAcousticDetails"
           />
         }
+
+        <!-- Token & Cost Meter Chip -->
+        <div class="usage-anchor">
+          <button
+            #usageChipBtn
+            class="usage-chip"
+            type="button"
+            [attr.title]="usageTooltip()"
+            [attr.aria-expanded]="usagePopoverOpen()"
+            (click)="toggleUsagePopover($event)"
+          >
+            {{ usageLabel() }}
+          </button>
+
+          @if (usagePopoverOpen()) {
+            <div class="usage-popover glass-panel" role="dialog" aria-label="Session token usage" (click)="$event.stopPropagation()">
+              @if (usage(); as u) {
+                <div class="usage-row">
+                  <span>Input tokens</span>
+                  <strong>{{ u.input_tokens.toLocaleString() }}</strong>
+                </div>
+                <div class="usage-row">
+                  <span>Output tokens</span>
+                  <strong>{{ u.output_tokens.toLocaleString() }}</strong>
+                </div>
+                <div class="usage-row">
+                  <span>Cost (USD)</span>
+                  <strong>${{ u.total_cost_usd.toFixed(4) }}</strong>
+                </div>
+                <div class="usage-row">
+                  <span>Budget left</span>
+                  <strong>{{ u.remaining_tokens.toLocaleString() }} tokens</strong>
+                </div>
+                <p class="usage-note">
+                  Local session budget ({{ u.budget_tokens.toLocaleString() }} tokens), not your Google quota.
+                </p>
+              } @else {
+                <p class="usage-note">Token meter is unavailable for this conversation.</p>
+              }
+            </div>
+          }
+        </div>
 
         <button
           class="icon-btn"

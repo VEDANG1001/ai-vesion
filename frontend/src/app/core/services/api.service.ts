@@ -9,6 +9,7 @@ import {
   MemoryState,
 } from '../models/conversation.model';
 import { EmotionResult } from '../models/emotion.model';
+import { Usage } from '../models/usage.model';
 import { ProviderStatus } from '../models/voice-state.model';
 
 @Injectable({ providedIn: 'root' })
@@ -72,5 +73,10 @@ export class ApiService {
   // Closing feedback rubric (Margaret training session)
   getFeedback(conversationId: string): Observable<any> {
     return this.http.post<any>(`${this.base}/feedback`, { conversation_id: conversationId });
+  }
+
+  // Token usage & session cost meter
+  getUsage(conversationId: string): Observable<Usage> {
+    return this.http.get<Usage>(`${this.base}/usage/${conversationId}`);
   }
 }

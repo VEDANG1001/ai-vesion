@@ -32,4 +32,5 @@ class ChatRespondResponse(BaseModel):
     effective_emotion: EmotionLabel
     model: str
     latency_ms: float
+    usage: dict | None = None
 

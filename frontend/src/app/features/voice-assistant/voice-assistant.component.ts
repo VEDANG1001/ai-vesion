@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  HostListener,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -21,6 +22,7 @@ import {
 import { environment } from '../../../environments/environment';
 import { ConversationSummary, Message } from '../../core/models/conversation.model';
 import { EmotionResult } from '../../core/models/emotion.model';
+import { Usage } from '../../core/models/usage.model';
 import { ProviderStatus, VoiceUIState } from '../../core/models/voice-state.model';
 import { ApiService } from '../../core/services/api.service';
 import { NotificationService } from '../../core/services/notification.service';
@@ -55,6 +57,7 @@ import { SettingsPanelComponent } from '../settings/settings-panel.component';
 })
 export class VoiceAssistantComponent implements OnInit, OnDestroy {
   @ViewChild('transcriptScroll') transcriptScroll?: ElementRef<HTMLDivElement>;
+  @ViewChild('usageChipBtn') usageChipBtn?: ElementRef<HTMLButtonElement>;
 
   private readonly api = inject(ApiService);
   private readonly ws = inject(WebSocketService);
@@ -77,6 +80,23 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   readonly feedbackLoading = signal<boolean>(false);
   readonly feedbackResult = signal<any | null>(null);
   readonly feedbackOpen = signal<boolean>(false);
+  readonly usage = signal<Usage | null>(null);
+  readonly usagePopoverOpen = signal<boolean>(false);
+
+  readonly usageLabel = computed(() => {
+    const u = this.usage();
+    if (!u) return '— tokens';
+    const n = u.total_tokens;
+    if (n < 1000) return `${n} tokens`;
+    if (n < 10000) return `${(n / 1000).toFixed(1)}k tokens`;
+    return `${Math.round(n / 1000)}k tokens`;
+  });
+
+  readonly usageTooltip = computed(() => {
+    const u = this.usage();
+    if (!u) return 'Token usage unavailable';
+    return `${u.total_tokens.toLocaleString()} tokens (${u.input_tokens.toLocaleString()} in / ${u.output_tokens.toLocaleString()} out)`;
+  });
 
   readonly trainerName = environment.trainerName;
   readonly trainerContact = environment.trainerContact;
@@ -338,6 +358,36 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     this.sidebarOpen.set(false);
   }
 
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.usagePopoverOpen()) {
+      this.closeUsagePopover();
+    }
+  }
+
+  toggleUsagePopover(event: Event): void {
+    event.stopPropagation();
+    this.usagePopoverOpen.update((open) => !open);
+  }
+
+  closeUsagePopover(): void {
+    this.usagePopoverOpen.set(false);
+    setTimeout(() => this.usageChipBtn?.nativeElement.focus(), 0);
+  }
+
+  private zeroUsage(): Usage {
+    return {
+      input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 0,
+      input_cost_usd: 0,
+      output_cost_usd: 0,
+      total_cost_usd: 0,
+      budget_tokens: 20000,
+      remaining_tokens: 20000,
+    };
+  }
+
   private startLocalDraft(): void {
     this.ws.disconnect(false); // keeps status 'ready'
     this.activeConversationId.set(null);
@@ -349,6 +399,8 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     this.escalation.set(null);
     this.feedbackResult.set(null);
     this.feedbackOpen.set(false);
+    this.usage.set(this.zeroUsage());
+    this.usagePopoverOpen.set(false);
     this.errorBanner.set(null);
     this.uiState.set(this.micActive() && !this.micMuted() ? 'listening' : 'idle');
   }
@@ -416,6 +468,11 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
         this.scrollToBottom();
       },
       error: (err) => this.notify.show(err.message, 'error'),
+    });
+
+    this.api.getUsage(id).subscribe({
+      next: (u) => this.usage.set(u),
+      error: () => this.usage.set(null),
     });
   }
 
@@ -570,6 +627,12 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
         });
         break;
 
+      case 'usage':
+        if (payload && typeof payload.total_tokens === 'number') {
+          this.usage.set(payload as Usage);
+        }
+        break;
+
       case 'transcription':
         if (payload.empty) {
           this.liveTranscript.set('');
@@ -617,6 +680,9 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
         break;
 
       case 'response_done':
+        if (payload.usage && typeof payload.usage.total_tokens === 'number') {
+          this.usage.set(payload.usage as Usage);
+        }
         if (payload.text) {
           const finalMsg: Message = {
             id: payload.assistant_message_id || `temp-a-${Date.now()}`,

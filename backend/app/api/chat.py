@@ -12,8 +12,10 @@ from app.api.deps import get_conversation_service, get_llm_service, get_memory_s
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.schemas.chat import ChatRespondRequest, ChatRespondResponse
+from app.schemas.usage import UsageReport
 from app.services.conversation_service import ConversationService
 from app.services.memory_service import MemoryService
+from app.services.usage_service import increment_conversation_usage
 
 router = APIRouter(prefix="/chat", tags=["Chat & LLM"])
 
@@ -57,6 +59,7 @@ async def chat_respond(
 
         async def event_stream():
             parts: list[str] = []
+            turn_usage = UsageReport()
             async for delta in llm.stream(
                 user_message=payload.message,
                 history=history,
@@ -67,6 +70,7 @@ async def chat_respond(
                 is_uncertain=payload.emotion_is_uncertain,
                 personal_memories=memories,
                 persona=payload.persona,
+                usage_out=turn_usage,
             ):
                 parts.append(delta)
                 yield f"data: {json.dumps({'type': 'delta', 'delta': delta})}\n\n"
@@ -81,6 +85,9 @@ async def chat_respond(
                 effective_emotion=effective_emotion,
                 latency_ms=latency_ms,
             )
+            usage_payload = await increment_conversation_usage(
+                db, payload.conversation_id, turn_usage, settings
+            )
             yield (
                 "data: "
                 + json.dumps(
@@ -91,6 +98,7 @@ async def chat_respond(
                         "text": full_text,
                         "effective_emotion": effective_emotion,
                         "latency_ms": latency_ms,
+                        "usage": usage_payload,
                     }
                 )
                 + "\n\n"
@@ -99,6 +107,7 @@ async def chat_respond(
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
     started = time.perf_counter()
+    turn_usage = UsageReport()
     response_text = await llm.generate(
         user_message=payload.message,
         history=history,
@@ -109,6 +118,7 @@ async def chat_respond(
         is_uncertain=payload.emotion_is_uncertain,
         personal_memories=memories,
         persona=payload.persona,
+        usage_out=turn_usage,
     )
     latency_ms = round((time.perf_counter() - started) * 1000.0, 1)
 
@@ -120,6 +130,9 @@ async def chat_respond(
         effective_emotion=effective_emotion,
         latency_ms=latency_ms,
     )
+    usage_payload = await increment_conversation_usage(
+        db, payload.conversation_id, turn_usage, settings
+    )
 
     return ChatRespondResponse(
         conversation_id=payload.conversation_id,
@@ -129,4 +142,5 @@ async def chat_respond(
         effective_emotion=effective_emotion,
         model=settings.llm_model,
         latency_ms=latency_ms,
+        usage=usage_payload,
     )
