@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import AsyncGenerator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -24,25 +25,51 @@ _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
+def _normalize_database_url(raw_url: str) -> tuple[str, dict]:
+    """Normalize Neon/Supabase Postgres URLs for asyncpg compatibility."""
+    url = raw_url.strip()
+    connect_args: dict = {}
+
+    if url.startswith("postgres://"):
+        url = "postgresql+asyncpg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+    if url.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(url)
+        query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+        sslmode = query_items.pop("sslmode", None)
+        query_items.pop("channel_binding", None)
+        if sslmode and sslmode.lower() != "disable":
+            connect_args["ssl"] = True
+        url = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
+        )
+
+    return url, connect_args
+
+
 def get_engine() -> AsyncEngine:
     """Create or return the singleton async SQLAlchemy engine."""
     global _engine
     if _engine is None:
         settings = get_settings()
-        connect_args = {}
+        db_url, connect_args = _normalize_database_url(settings.database_url)
         engine_kwargs: dict = {
             "echo": settings.debug,
             "future": True,
         }
-        if settings.database_url.startswith("sqlite"):
+        if db_url.startswith("sqlite"):
             connect_args["check_same_thread"] = False
             engine_kwargs["connect_args"] = connect_args
         else:
+            if connect_args:
+                engine_kwargs["connect_args"] = connect_args
             engine_kwargs["pool_pre_ping"] = True
-            engine_kwargs["pool_size"] = 10
-            engine_kwargs["max_overflow"] = 20
+            engine_kwargs["pool_size"] = 5
+            engine_kwargs["max_overflow"] = 10
 
-        _engine = create_async_engine(settings.database_url, **engine_kwargs)
+        _engine = create_async_engine(db_url, **engine_kwargs)
     return _engine
 
 
