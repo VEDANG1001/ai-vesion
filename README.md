@@ -208,3 +208,4 @@ When renaming the Vercel or Render project, the public URL changes. Follow this 
 2. **Update the frontend API base URL** (`BACKEND_ORIGIN` in `frontend/src/environments/environment.prod.ts`, or your host's API env var) and redeploy.
 3. **Add the new frontend domain to `CORS_ORIGINS` on Render** (no trailing slash) and save/redeploy. *(Forgetting CORS makes the app look dead with `0 Unknown Error`!)*
 4. **Update the live URL in `README.md` and your portfolio / social preview meta tags (`frontend/src/index.html`).**
+// DEPLOYE TEST
