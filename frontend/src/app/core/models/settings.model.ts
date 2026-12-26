@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS: MoodAISettings = {
   vadThreshold: 0.032,
   silenceTimeoutMs: 850,
   ttsProvider: 'edge',
-  ttsVoice: 'en-US-AriaNeural',
+  ttsVoice: 'en-US-AvaMultilingualNeural',
   showEmotionIndicator: true,
   showAcousticDetails: false,
 };

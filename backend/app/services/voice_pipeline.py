@@ -256,14 +256,15 @@ class VoicePipelineService:
         audio_chunk_index = 0
         was_interrupted = False
         first_audio_sent = False
+        queued_any_chunk = False
 
         tts_queue: asyncio.Queue[str | None] = asyncio.Queue()
 
         async def _tts_worker() -> None:
             nonlocal audio_chunk_index, first_audio_sent
-            # Unhurried, extra-clear pace when Caring Companion Mode is active
+            # Gently unhurried, clear pace in Caring Companion Mode (without dragging)
             speed_override = (
-                round(max(0.84, voice_profile.speed * 0.92), 2)
+                round(max(0.89, min(0.96, voice_profile.speed * 0.94)), 2)
                 if persona == "companion"
                 else None
             )
@@ -353,14 +354,23 @@ class VoicePipelineService:
                     }
                 )
 
-                # Flush completed sentences early so audio starts playing immediately
+                # Smart phrasing: flush first natural clause quickly for low latency,
+                # then group short follow-up sentences so TTS intonation flows seamlessly.
                 parts = SENTENCE_SPLIT_RE.split(pending_sentence)
                 if len(parts) > 1:
-                    for completed in parts[:-1]:
-                        cleaned = completed.strip()
-                        if cleaned:
-                            await tts_queue.put(cleaned)
-                    pending_sentence = parts[-1]
+                    ready_text = " ".join(p.strip() for p in parts[:-1] if p.strip())
+                    word_count = len(ready_text.split())
+                    should_flush = (
+                        (not queued_any_chunk and word_count >= 5)
+                        or len(ready_text) >= 130
+                        or word_count >= 20
+                    )
+                    if should_flush:
+                        await tts_queue.put(ready_text)
+                        queued_any_chunk = True
+                        pending_sentence = parts[-1]
+                    else:
+                        pending_sentence = " ".join(p.strip() for p in parts if p.strip())
 
             # Flush remaining trailing sentence fragment
             if not cancel_event.is_set() and pending_sentence.strip():

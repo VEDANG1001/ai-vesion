@@ -20,7 +20,7 @@ services:
       - key: TTS_PROVIDER
         value: edge
       - key: EDGE_TTS_VOICE
-        value: en-US-AriaNeural
+        value: en-US-AvaMultilingualNeural
       - key: SER_ENABLED
         value: "true"
       - key: VAD_PROVIDER

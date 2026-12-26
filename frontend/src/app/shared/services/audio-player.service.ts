@@ -9,12 +9,15 @@ interface QueuedChunk {
 @Injectable({ providedIn: 'root' })
 export class AudioPlayerService {
   private audioContext: AudioContext | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
-  private activeSource: AudioBufferSourceNode | null = null;
+  private activeSources = new Set<AudioBufferSourceNode>();
   private queue: QueuedChunk[] = [];
-  private isPlayingInternal = false;
+  private isDecoding = false;
+  private nextStartTime = 0;
   private levelTimer: number | null = null;
   private currentTurnId: number | null = null;
+  private generation = 0;
 
   readonly speaking = signal(false);
   readonly muted = signal(false);
@@ -23,8 +26,19 @@ export class AudioPlayerService {
   private ensureContext(): AudioContext {
     if (!this.audioContext) {
       this.audioContext = new AudioContext();
+
+      // Gentle broadcast-style voice leveling so speech stays warm, even, and clear
+      this.compressor = this.audioContext.createDynamicsCompressor();
+      this.compressor.threshold.value = -20;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 3.2;
+      this.compressor.attack.value = 0.006;
+      this.compressor.release.value = 0.14;
+
       this.analyser = this.audioContext.createAnalyser();
       this.analyser.fftSize = 256;
+
+      this.compressor.connect(this.analyser);
       this.analyser.connect(this.audioContext.destination);
     }
     if (this.audioContext.state === 'suspended') {
@@ -38,33 +52,38 @@ export class AudioPlayerService {
       return;
     }
     if (turnId !== undefined) {
+      if (this.currentTurnId !== null && turnId < this.currentTurnId) {
+        return;
+      }
       this.currentTurnId = turnId;
     }
     this.queue.push({ base64, mimeType, turnId });
-    if (!this.isPlayingInternal) {
-      this.playNext();
-    }
+    this.pumpQueue();
   }
 
   stopAll(): void {
+    this.generation++;
     this.queue = [];
-    this.isPlayingInternal = false;
+    this.isDecoding = false;
+    this.nextStartTime = 0;
     this.speaking.set(false);
     this.outputLevel.set(0);
+
     if (this.levelTimer !== null) {
       cancelAnimationFrame(this.levelTimer);
       this.levelTimer = null;
     }
-    if (this.activeSource) {
+
+    for (const src of this.activeSources) {
       try {
-        this.activeSource.onended = null;
-        this.activeSource.stop();
-        this.activeSource.disconnect();
+        src.onended = null;
+        src.stop();
+        src.disconnect();
       } catch {
         // Already stopped
       }
-      this.activeSource = null;
     }
+    this.activeSources.clear();
   }
 
   toggleMute(): boolean {
@@ -84,55 +103,81 @@ export class AudioPlayerService {
     this.analyser.getByteTimeDomainData(target);
   }
 
-  private async playNext(): Promise<void> {
-    const next = this.queue.shift();
-    if (!next) {
-      this.isPlayingInternal = false;
-      this.speaking.set(false);
-      this.outputLevel.set(0);
-      if (this.levelTimer !== null) {
-        cancelAnimationFrame(this.levelTimer);
-        this.levelTimer = null;
-      }
+  /**
+   * Decodes chunks ahead of time and schedules them back-to-back using
+   * AudioContext.currentTime for gapless, natural sentence transitions.
+   */
+  private async pumpQueue(): Promise<void> {
+    if (this.isDecoding) {
       return;
     }
-
-    if (next.turnId !== undefined && this.currentTurnId !== null && next.turnId < this.currentTurnId) {
-      this.playNext();
-      return;
-    }
-
-    this.isPlayingInternal = true;
-    this.speaking.set(true);
+    this.isDecoding = true;
+    const myGen = this.generation;
 
     try {
-      const ctx = this.ensureContext();
-      const arrayBuffer = this.base64ToArrayBuffer(next.base64);
-      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      while (this.queue.length > 0 && myGen === this.generation) {
+        const next = this.queue.shift()!;
+        if (
+          next.turnId !== undefined &&
+          this.currentTurnId !== null &&
+          next.turnId < this.currentTurnId
+        ) {
+          continue;
+        }
 
-      if (!this.isPlayingInternal) {
-        return; // Interrupted during decode
+        try {
+          const ctx = this.ensureContext();
+          const arrayBuffer = this.base64ToArrayBuffer(next.base64);
+          const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+
+          if (myGen !== this.generation || this.muted()) {
+            return;
+          }
+
+          const source = ctx.createBufferSource();
+          source.buffer = audioBuffer;
+          source.connect(this.compressor ?? this.analyser ?? ctx.destination);
+
+          // Gapless lookahead scheduling eliminates robotic micro-gaps between chunks
+          const startAt = Math.max(ctx.currentTime + 0.025, this.nextStartTime);
+          this.nextStartTime = startAt + audioBuffer.duration;
+
+          this.activeSources.add(source);
+          if (!this.speaking()) {
+            this.speaking.set(true);
+            this.startLevelMonitor();
+          }
+
+          source.onended = () => {
+            this.activeSources.delete(source);
+            source.disconnect();
+            if (this.activeSources.size === 0 && this.queue.length === 0 && !this.isDecoding) {
+              this.speaking.set(false);
+              this.outputLevel.set(0);
+              this.nextStartTime = 0;
+              if (this.levelTimer !== null) {
+                cancelAnimationFrame(this.levelTimer);
+                this.levelTimer = null;
+              }
+            }
+          };
+
+          source.start(startAt);
+        } catch (err) {
+          console.warn('[MoodAI Player] Failed to decode/play audio chunk:', err);
+        }
       }
-
-      const source = ctx.createBufferSource();
-      source.buffer = audioBuffer;
-      if (this.analyser) {
-        source.connect(this.analyser);
-      } else {
-        source.connect(ctx.destination);
+    } finally {
+      if (myGen === this.generation) {
+        this.isDecoding = false;
+        if (this.activeSources.size === 0 && this.queue.length === 0) {
+          this.speaking.set(false);
+          this.outputLevel.set(0);
+          this.nextStartTime = 0;
+        } else if (this.queue.length > 0) {
+          this.pumpQueue();
+        }
       }
-
-      this.activeSource = source;
-      this.startLevelMonitor();
-
-      source.onended = () => {
-        this.activeSource = null;
-        this.playNext();
-      };
-      source.start(0);
-    } catch (err) {
-      console.warn('[MoodAI Player] Failed to decode/play audio chunk:', err);
-      this.playNext();
     }
   }
 

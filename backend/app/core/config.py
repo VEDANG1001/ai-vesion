@@ -67,8 +67,8 @@ class Settings(BaseSettings):
 
     # Text-to-Speech
     tts_provider: Literal["edge", "openai", "elevenlabs", "cartesia"] = "edge"
-    tts_default_voice: str = "en-US-AriaNeural"
-    edge_tts_voice: str = "en-US-AriaNeural"
+    tts_default_voice: str = "en-US-AvaMultilingualNeural"
+    edge_tts_voice: str = "en-US-AvaMultilingualNeural"
     openai_tts_model: str = "gpt-4o-mini-tts"
 
     elevenlabs_api_key: str = ""

@@ -121,14 +121,29 @@ import { ProviderStatus } from '../../core/models/voice-state.model';
               </div>
 
               <div class="field-row">
-                <label class="label-title">Voice ID / Preset</label>
-                <input
-                  class="text-input"
-                  type="text"
-                  [ngModel]="settings().ttsVoice"
-                  (ngModelChange)="updateSetting('ttsVoice', $event)"
-                  placeholder="en-US-AriaNeural, en-US-GuyNeural, alloy, or voice ID"
-                />
+                <label class="label-title">Voice</label>
+                @if (settings().ttsProvider === 'edge') {
+                  <select
+                    class="select-input"
+                    [ngModel]="settings().ttsVoice"
+                    (ngModelChange)="updateSetting('ttsVoice', $event)"
+                  >
+                    <option value="en-US-AvaMultilingualNeural">Ava — Warm & Natural (Female, Recommended)</option>
+                    <option value="en-US-AndrewMultilingualNeural">Andrew — Calm & Mature (Male, Great for Caring Mode)</option>
+                    <option value="en-US-EmmaMultilingualNeural">Emma — Bright & Clear (Female)</option>
+                    <option value="en-US-BrianMultilingualNeural">Brian — Steady & Conversational (Male)</option>
+                    <option value="en-IN-NeerjaExpressiveNeural">Neerja — Expressive Indian English (Female)</option>
+                    <option value="en-IN-PrabhatNeural">Prabhat — Clear Indian English (Male)</option>
+                  </select>
+                } @else {
+                  <input
+                    class="text-input"
+                    type="text"
+                    [ngModel]="settings().ttsVoice"
+                    (ngModelChange)="updateSetting('ttsVoice', $event)"
+                    placeholder="alloy, nova, shimmer, or provider voice ID"
+                  />
+                }
               </div>
 
               <div class="field-row">

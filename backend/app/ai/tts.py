@@ -1,6 +1,7 @@
 """Emotion-adaptive Text-to-Speech supporting OpenAI TTS, ElevenLabs, and Cartesia."""
 
 import logging
+import re
 
 import httpx
 from openai import AsyncOpenAI
@@ -11,6 +12,25 @@ from app.emotion.taxonomy import get_voice_profile
 from app.schemas.emotion import EmotionLabel
 
 logger = logging.getLogger(__name__)
+
+_URL_RE = re.compile(r"https?://\S+")
+_MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\([^\)]+\)")
+_EMOJI_RE = re.compile(
+    r"[\U00010000-\U0010ffff\u2600-\u27bf\u2300-\u23ff\ufe0f]+",
+    flags=re.UNICODE,
+)
+
+
+def clean_text_for_speech(text: str) -> str:
+    """Strip markdown, URLs, emojis, and formatting symbols so TTS sounds purely spoken."""
+    out = _MARKDOWN_LINK_RE.sub(r"\1", text)
+    out = _URL_RE.sub("", out)
+    out = _EMOJI_RE.sub("", out)
+    # Remove markdown emphasis, code ticks, headings, and list bullets
+    out = re.sub(r"[*_`~#>|]+", "", out)
+    out = re.sub(r"(?m)^\s*[-•]\s+", "", out)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
 
 
 class TTSService:
@@ -48,7 +68,7 @@ class TTSService:
 
         Returns (audio_bytes, mime_type).
         """
-        clean_text = (text or "").strip()
+        clean_text = clean_text_for_speech(text or "")
         if not clean_text:
             return b"", "audio/mpeg"
 
@@ -84,29 +104,30 @@ class TTSService:
         # Use configured Edge neural voice (ignore OpenAI short preset names like 'alloy')
         chosen_voice = voice if (voice and "Neural" in voice) else self.settings.edge_tts_voice
         if not chosen_voice:
-            chosen_voice = "en-US-AriaNeural"
+            chosen_voice = "en-US-AvaMultilingualNeural"
 
-        rate_pct = int(round((speed - 1.0) * 100))
+        # Gentle rate/pitch shifts keep neural prosody natural instead of robotic
+        rate_pct = max(-14, min(14, int(round((speed - 1.0) * 100))))
         rate_str = f"{rate_pct:+d}%"
 
         pitch_map = {
-            "happy": "+4Hz",
-            "excited": "+8Hz",
-            "sad": "-6Hz",
-            "angry": "-3Hz",
-            "frustrated": "-2Hz",
-            "calm": "-3Hz",
-            "anxious": "-2Hz",
-            "confused": "+2Hz",
+            "happy": "+2Hz",
+            "excited": "+4Hz",
+            "sad": "-3Hz",
+            "angry": "-2Hz",
+            "frustrated": "-1Hz",
+            "calm": "-2Hz",
+            "anxious": "-1Hz",
+            "confused": "+1Hz",
             "neutral": "+0Hz",
         }
         pitch_str = pitch_map.get(profile.emotion, "+0Hz")
 
         volume_map = {
-            "sad": "-10%",
-            "calm": "-5%",
-            "excited": "+6%",
-            "happy": "+4%",
+            "sad": "-5%",
+            "calm": "-2%",
+            "excited": "+3%",
+            "happy": "+2%",
         }
         volume_str = volume_map.get(profile.emotion, "+0%")
 
