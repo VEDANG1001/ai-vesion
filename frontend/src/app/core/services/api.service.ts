@@ -33,6 +33,10 @@ export class ApiService {
     return this.http.get<ConversationDetail>(`${this.base}/conversations/${id}`);
   }
 
+  renameConversation(id: string, title: string): Observable<ConversationDetail> {
+    return this.http.patch<ConversationDetail>(`${this.base}/conversations/${id}`, { title });
+  }
+
   deleteConversation(id: string): Observable<{ deleted: boolean; id: string }> {
     return this.http.delete<{ deleted: boolean; id: string }>(`${this.base}/conversations/${id}`);
   }

@@ -32,6 +32,12 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="New Conversation", min_length=1, max_length=200)
 
 
+class ConversationUpdate(BaseModel):
+    """Request body to rename an existing conversation."""
+
+    title: str = Field(..., min_length=1, max_length=200)
+
+
 class ConversationSummary(BaseModel):
     """Lightweight conversation listing item."""
 

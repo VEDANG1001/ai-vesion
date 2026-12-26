@@ -66,6 +66,7 @@ async def chat_respond(
                 intensity=payload.emotion_intensity,
                 is_uncertain=payload.emotion_is_uncertain,
                 personal_memories=memories,
+                persona=payload.persona,
             ):
                 parts.append(delta)
                 yield f"data: {json.dumps({'type': 'delta', 'delta': delta})}\n\n"
@@ -107,6 +108,7 @@ async def chat_respond(
         intensity=payload.emotion_intensity,
         is_uncertain=payload.emotion_is_uncertain,
         personal_memories=memories,
+        persona=payload.persona,
     )
     latency_ms = round((time.perf_counter() - started) * 1000.0, 1)
 

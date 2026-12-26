@@ -86,8 +86,8 @@ export class WebSocketService {
     return false;
   }
 
-  sendConfig(ttsProvider: string, ttsVoice: string): void {
-    this.sendJson({ type: 'config', tts_provider: ttsProvider, tts_voice: ttsVoice });
+  sendConfig(ttsProvider: string, ttsVoice: string, persona = 'assistant'): void {
+    this.sendJson({ type: 'config', tts_provider: ttsProvider, tts_voice: ttsVoice, persona });
   }
 
   sendAudioUtterance(base64Wav: string, mimeType = 'audio/wav'): boolean {

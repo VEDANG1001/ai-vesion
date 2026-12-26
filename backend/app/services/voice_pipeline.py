@@ -55,6 +55,7 @@ class VoicePipelineService:
         cancel_event: asyncio.Event,
         tts_provider: str | None = None,
         tts_voice: str | None = None,
+        persona: str = "assistant",
         filename: str = "utterance.wav",
     ) -> None:
         """
@@ -147,6 +148,7 @@ class VoicePipelineService:
             cancel_event=cancel_event,
             tts_provider=tts_provider,
             tts_voice=tts_voice,
+            persona=persona,
         )
 
     async def process_text_turn(
@@ -159,6 +161,7 @@ class VoicePipelineService:
         cancel_event: asyncio.Event,
         tts_provider: str | None = None,
         tts_voice: str | None = None,
+        persona: str = "assistant",
     ) -> None:
         """Handle a typed text message over the same real-time LLM + TTS streaming pipeline."""
         started = time.perf_counter()
@@ -190,6 +193,7 @@ class VoicePipelineService:
             cancel_event=cancel_event,
             tts_provider=tts_provider,
             tts_voice=tts_voice,
+            persona=persona,
         )
 
     async def _run_llm_and_tts(
@@ -204,6 +208,7 @@ class VoicePipelineService:
         cancel_event: asyncio.Event,
         tts_provider: str | None,
         tts_voice: str | None,
+        persona: str = "assistant",
     ) -> None:
         # Load recent conversation history + optional consented personal memories
         history = await self.conversations.get_recent_history(
@@ -228,6 +233,19 @@ class VoicePipelineService:
             ),
         )
 
+        conv = await self.conversations.get(db, conversation_id)
+        if conv.title and conv.title not in ("New Conversation", "Voice Session"):
+            await send_event(
+                {
+                    "type": "title_updated",
+                    "turn_id": turn_id,
+                    "payload": {
+                        "conversation_id": conversation_id,
+                        "title": conv.title,
+                    },
+                }
+            )
+
         await send_event({"type": "state", "turn_id": turn_id, "payload": {"state": "thinking"}})
 
         effective_emotion: EmotionLabel = emotion_result.effective_emotion
@@ -243,6 +261,12 @@ class VoicePipelineService:
 
         async def _tts_worker() -> None:
             nonlocal audio_chunk_index, first_audio_sent
+            # Unhurried, extra-clear pace when Caring Companion Mode is active
+            speed_override = (
+                round(max(0.84, voice_profile.speed * 0.92), 2)
+                if persona == "companion"
+                else None
+            )
             while True:
                 sentence = await tts_queue.get()
                 if sentence is None:
@@ -258,6 +282,7 @@ class VoicePipelineService:
                         intensity=emotion_result.intensity,
                         voice=tts_voice,
                         provider=tts_provider,
+                        speed_override=speed_override,
                     )
                     if cancel_event.is_set() or not audio_bytes:
                         tts_queue.task_done()
@@ -311,6 +336,7 @@ class VoicePipelineService:
                 intensity=emotion_result.intensity,
                 is_uncertain=emotion_result.is_uncertain,
                 personal_memories=memory_texts,
+                persona=persona,
             ):
                 if cancel_event.is_set():
                     was_interrupted = True

@@ -51,6 +51,25 @@ import { ProviderStatus } from '../../core/models/voice-state.model';
             <section class="section">
               <h3>Voice & Conversation</h3>
 
+              <div class="field-row">
+                <label class="label-title">Assistant Personality</label>
+                <select
+                  class="select-input"
+                  [ngModel]="settings().persona"
+                  (ngModelChange)="updateSetting('persona', $event)"
+                >
+                  <option value="assistant">MoodAI Standard (concise, direct)</option>
+                  <option value="companion">Caring Companion (patient, gentle, elder-friendly)</option>
+                </select>
+                <span class="label-desc">
+                  @if (settings().persona === 'companion') {
+                    Warm, calm, mature young-adult tone with slower, clearer speech and respectful care. Encourages contacting trusted people or professionals in emergencies.
+                  } @else {
+                    Fast, direct, emotion-aware conversational assistant.
+                  }
+                </span>
+              </div>
+
               <label class="toggle-row">
                 <div>
                   <span class="label-title">Continuous voice mode</span>

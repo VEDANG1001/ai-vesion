@@ -1,8 +1,12 @@
 """Schemas for emotion-aware chat response generation."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.schemas.emotion import EmotionLabel
+
+PersonaMode = Literal["assistant", "companion"]
 
 
 class ChatRespondRequest(BaseModel):
@@ -14,6 +18,7 @@ class ChatRespondRequest(BaseModel):
     emotion_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     emotion_intensity: float = Field(default=0.0, ge=0.0, le=1.0)
     emotion_is_uncertain: bool = True
+    persona: PersonaMode = "assistant"
     stream: bool = False
 
 

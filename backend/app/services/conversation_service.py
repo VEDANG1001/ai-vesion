@@ -1,5 +1,6 @@
 """Conversation and message persistence service."""
 
+import re
 from datetime import datetime, timezone
 from typing import Any, List
 
@@ -9,6 +10,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import NotFoundError
 from app.models.conversation import Conversation
 from app.models.message import Message
+
+_GREETING_PREFIX_RE = re.compile(
+    r"^(?:hey|hi|hello|okay|ok|yo|please|can you|could you)\s+"
+    r"(?:mood\s*ai[,\s]*)?",
+    re.IGNORECASE,
+)
+
+
+def _generate_short_title(text: str, max_words: int = 6, max_chars: int = 56) -> str:
+    """Create a clean, short chat title from the user's first message."""
+    cleaned = " ".join(text.strip().split())
+    stripped = _GREETING_PREFIX_RE.sub("", cleaned).strip(" ,.!?-:")
+    candidate = stripped if len(stripped) >= 4 else cleaned
+    candidate = candidate.strip(" ,.!?:;\"'")
+    if not candidate:
+        return "New Conversation"
+
+    words = candidate.split()
+    title = " ".join(words[:max_words])
+    if len(title) > max_chars:
+        title = title[:max_chars].rsplit(" ", 1)[0] or title[:max_chars]
+    title = title.rstrip(" ,.!?:;")
+    if len(words) > max_words or len(candidate) > max_chars:
+        title = f"{title}…"
+    return title[0].upper() + title[1:]
 
 
 class ConversationService:
@@ -52,6 +78,17 @@ class ConversationService:
             db.add(conv)
             await db.commit()
             await db.refresh(conv)
+        return conv
+
+    async def rename(self, db: AsyncSession, conversation_id: str, title: str) -> Conversation:
+        conv = await self.get(db, conversation_id)
+        clean_title = " ".join(title.strip().split())
+        if not clean_title:
+            clean_title = "New Conversation"
+        conv.title = clean_title[:200]
+        conv.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(conv)
         return conv
 
     async def delete(self, db: AsyncSession, conversation_id: str) -> None:
@@ -104,9 +141,7 @@ class ConversationService:
         db.add(msg)
 
         if role == "user" and conv.title in ("New Conversation", "Voice Session"):
-            snippet = " ".join(content.strip().split())
-            if snippet:
-                conv.title = snippet[:60] + ("..." if len(snippet) > 60 else "")
+            conv.title = _generate_short_title(content)
 
         if role == "user" and effective_emotion:
             conv.last_emotion = effective_emotion

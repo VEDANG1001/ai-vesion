@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { DEFAULT_SETTINGS, MoodAISettings } from '../models/settings.model';
 
-const STORAGE_KEY = 'moodai_settings_v2';
+const STORAGE_KEY = 'moodai_settings_v3';
 
 @Injectable({ providedIn: 'root' })
 export class SettingsService {

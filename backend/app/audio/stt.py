@@ -111,8 +111,10 @@ class SpeechToTextService:
             mime_type = "audio/wav"
 
         prompt = (
-            "Transcribe the spoken words accurately. Return ONLY the plain transcript text "
-            "with no quotes, labels, timestamps, or commentary. If there is no speech, return empty text."
+            "Transcribe ONLY clear foreground human speech spoken by the user. "
+            "Completely ignore background noise, fan hum, static, keyboard clicks, coughing, music, "
+            "distant chatter, or silence. Return ONLY the plain transcript text with no quotes, labels, "
+            "timestamps, or commentary. If there is no clear human speech, return an empty string."
         )
         if language:
             prompt += f" Expected language: {language}."

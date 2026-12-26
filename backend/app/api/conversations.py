@@ -11,6 +11,7 @@ from app.schemas.conversation import (
     ConversationCreate,
     ConversationDetail,
     ConversationSummary,
+    ConversationUpdate,
     DeleteResponse,
     MessageResponse,
 )
@@ -67,6 +68,26 @@ async def get_conversation(
 ) -> ConversationDetail:
     """Fetch a conversation and its full message history."""
     conv = await service.get(db, conversation_id)
+    return ConversationDetail(
+        id=conv.id,
+        title=conv.title,
+        last_emotion=conv.last_emotion,
+        summary=conv.summary,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+        messages=[MessageResponse.model_validate(m) for m in conv.messages],
+    )
+
+
+@router.patch("/{conversation_id}", response_model=ConversationDetail)
+async def rename_conversation(
+    conversation_id: str,
+    payload: ConversationUpdate,
+    db: AsyncSession = Depends(get_db),
+    service: ConversationService = Depends(get_conversation_service),
+) -> ConversationDetail:
+    """Rename an existing conversation."""
+    conv = await service.rename(db, conversation_id, payload.title)
     return ConversationDetail(
         id=conv.id,
         title=conv.title,

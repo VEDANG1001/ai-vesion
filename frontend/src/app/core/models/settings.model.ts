@@ -1,4 +1,7 @@
+export type PersonaMode = 'assistant' | 'companion';
+
 export interface MoodAISettings {
+  persona: PersonaMode;
   continuousMode: boolean;
   autoPlayVoice: boolean;
   bargeInEnabled: boolean;
@@ -11,11 +14,12 @@ export interface MoodAISettings {
 }
 
 export const DEFAULT_SETTINGS: MoodAISettings = {
+  persona: 'assistant',
   continuousMode: true,
   autoPlayVoice: true,
   bargeInEnabled: true,
-  vadThreshold: 0.022,
-  silenceTimeoutMs: 750,
+  vadThreshold: 0.032,
+  silenceTimeoutMs: 850,
   ttsProvider: 'edge',
   ttsVoice: 'en-US-AriaNeural',
   showEmotionIndicator: true,

@@ -6,6 +6,7 @@
     [open]="sidebarOpen()"
     (newConversation)="createNewConversation()"
     (selectConversation)="selectConversation($event)"
+    (renameConversation)="renameConversation($event)"
     (deleteConversation)="deleteConversation($event)"
     (openSettings)="settingsOpen.set(true)"
     (close)="sidebarOpen.set(false)"
@@ -29,6 +30,16 @@
         <span class="conn-indicator" [class.online]="wsConnected()" [title]="wsConnected() ? 'Live WebSocket connected' : 'Connecting...'">
           {{ wsConnected() ? 'Live' : 'Offline' }}
         </span>
+
+        <button
+          class="persona-pill"
+          type="button"
+          [class.active]="settings().persona === 'companion'"
+          (click)="togglePersona()"
+          title="Switch between Standard MoodAI and Caring Companion Mode"
+        >
+          {{ settings().persona === 'companion' ? 'Caring Mode' : 'Standard' }}
+        </button>
       </div>
 
       <div class="top-right">

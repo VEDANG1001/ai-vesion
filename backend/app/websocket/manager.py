@@ -20,6 +20,7 @@ class VoiceSession:
     cancel_event: asyncio.Event | None = None
     tts_provider: str | None = None
     tts_voice: str | None = None
+    persona: str = "assistant"
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def send_json(self, message: dict) -> None:

@@ -98,9 +98,11 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
       root.style.setProperty('--emotion-glow', theme.glow);
     });
 
-    // Reflect active TTS playback state smoothly
+    // Reflect active TTS playback state smoothly & enable stricter noise-proof barge-in VAD
     effect(() => {
       const speaking = this.player.speaking();
+      const busy = this.isBusy();
+      this.capture.setAiSpeaking(speaking || busy);
       if (speaking && this.uiState() !== 'listening') {
         this.uiState.set('speaking');
       } else if (!speaking && this.uiState() === 'speaking') {
@@ -119,10 +121,14 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
       this.ws.events$.subscribe((evt) => this.handleWsEvent(evt))
     );
 
-    // Client VAD speech start -> instant barge-in interruption if AI is speaking/thinking
+    // Client VAD speech start -> barge-in only when enabled & confirmed sustained speech
     this.subs.add(
       this.capture.speechStart$.subscribe(() => {
-        if (this.settings().bargeInEnabled && (this.player.speaking() || this.isBusy())) {
+        const aiActive = this.player.speaking() || this.isBusy();
+        if (aiActive && !this.settings().bargeInEnabled) {
+          return;
+        }
+        if (aiActive && this.settings().bargeInEnabled) {
           this.stopAIResponse(false);
         }
         this.uiState.set('listening');
@@ -165,7 +171,20 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   applyAudioSettings(): void {
     const s = this.settings();
     this.capture.configure(s.vadThreshold, s.silenceTimeoutMs);
-    this.ws.sendConfig(s.ttsProvider, s.ttsVoice);
+    this.ws.sendConfig(s.ttsProvider, s.ttsVoice, s.persona);
+  }
+
+  togglePersona(): void {
+    const next = this.settings().persona === 'companion' ? 'assistant' : 'companion';
+    this.settingsService.update({ persona: next });
+    this.applyAudioSettings();
+    this.notify.show(
+      next === 'companion'
+        ? 'Caring Companion Mode on — calm, patient, slower voice.'
+        : 'Switched to Standard MoodAI Mode.',
+      'info',
+      3200
+    );
   }
 
   loadHealth(): void {
@@ -230,6 +249,25 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
         this.scrollToBottom();
       },
       error: (err) => this.notify.show(err.message, 'error'),
+    });
+  }
+
+  renameConversation(event: { id: string; title: string }): void {
+    // Optimistically update sidebar immediately
+    this.conversations.update((list) =>
+      list.map((c) => (c.id === event.id ? { ...c, title: event.title } : c))
+    );
+    this.api.renameConversation(event.id, event.title).subscribe({
+      next: (updated) => {
+        this.conversations.update((list) =>
+          list.map((c) => (c.id === updated.id ? { ...c, title: updated.title } : c))
+        );
+        this.notify.show('Conversation renamed.', 'success', 2200);
+      },
+      error: (err) => {
+        this.notify.show(err.message, 'error');
+        this.loadConversations(false);
+      },
     });
   }
 
@@ -355,6 +393,16 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
           };
           this.messages.update((list) => [...list, tempUser]);
           this.scrollToBottom();
+        }
+        break;
+
+      case 'title_updated':
+        if (payload.conversation_id && payload.title) {
+          this.conversations.update((list) =>
+            list.map((c) =>
+              c.id === payload.conversation_id ? { ...c, title: payload.title } : c
+            )
+          );
         }
         break;
 

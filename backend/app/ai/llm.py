@@ -58,6 +58,7 @@ class LLMService:
         intensity: float,
         is_uncertain: bool,
         personal_memories: Sequence[str] = (),
+        persona: str = "assistant",
     ) -> list[dict[str, str]]:
         messages = build_system_messages(
             detected_emotion=detected_emotion,
@@ -66,6 +67,7 @@ class LLMService:
             intensity=intensity,
             is_uncertain=is_uncertain,
             personal_memories=personal_memories,
+            persona=persona,
         )
         for item in history[-self.settings.conversation_context_limit :]:
             role = item.get("role", "user")
@@ -85,6 +87,7 @@ class LLMService:
         intensity: float = 0.0,
         is_uncertain: bool = True,
         personal_memories: Sequence[str] = (),
+        persona: str = "assistant",
     ) -> str:
         """Generate a complete emotion-aware response."""
         client = self._get_client()
@@ -97,6 +100,7 @@ class LLMService:
             intensity=intensity,
             is_uncertain=is_uncertain,
             personal_memories=personal_memories,
+            persona=persona,
         )
         try:
             completion = await client.chat.completions.create(
@@ -123,6 +127,7 @@ class LLMService:
         intensity: float = 0.0,
         is_uncertain: bool = True,
         personal_memories: Sequence[str] = (),
+        persona: str = "assistant",
     ) -> AsyncIterator[str]:
         """Yield LLM response text deltas in real time."""
         client = self._get_client()
@@ -135,6 +140,7 @@ class LLMService:
             intensity=intensity,
             is_uncertain=is_uncertain,
             personal_memories=personal_memories,
+            persona=persona,
         )
         try:
             stream = await client.chat.completions.create(

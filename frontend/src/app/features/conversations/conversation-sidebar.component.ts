@@ -1,12 +1,13 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { getEmotionTheme } from '../../core/config/emotion-theme.config';
 import { ConversationSummary } from '../../core/models/conversation.model';
 
 @Component({
   selector: 'app-conversation-sidebar',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule],
   template: `
     <aside class="sidebar glass-panel" [class.open]="open()">
       <div class="sidebar-header">
@@ -34,30 +35,59 @@ import { ConversationSummary } from '../../core/models/conversation.model';
             <div
               class="conv-item"
               [class.active]="conv.id === activeId()"
-              (click)="selectConversation.emit(conv.id)"
+              (click)="selectIfNotEditing(conv.id)"
               role="button"
               tabindex="0"
-              (keydown.enter)="selectConversation.emit(conv.id)"
+              (keydown.enter)="selectIfNotEditing(conv.id)"
             >
               <span
                 class="conv-mood-dot"
                 [style.background]="emotionColor(conv.last_emotion)"
                 [title]="'Last mood: ' + (conv.last_emotion || 'neutral')"
               ></span>
-              <div class="conv-meta">
-                <span class="conv-title">{{ conv.title }}</span>
-                <span class="conv-sub">{{ conv.message_count }} msgs</span>
-              </div>
-              <button
-                class="delete-btn"
-                type="button"
-                title="Delete conversation"
-                (click)="onDelete($event, conv.id)"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
-                </svg>
-              </button>
+
+              @if (editingId() === conv.id) {
+                <input
+                  class="rename-input"
+                  type="text"
+                  [ngModel]="editingTitle()"
+                  (ngModelChange)="editingTitle.set($event)"
+                  (click)="$event.stopPropagation()"
+                  (keydown.enter)="saveRename($event, conv.id)"
+                  (keydown.escape)="cancelRename($event)"
+                  (blur)="saveRename($event, conv.id)"
+                  maxlength="120"
+                  autofocus
+                />
+              } @else {
+                <div class="conv-meta" (dblclick)="startRename($event, conv)">
+                  <span class="conv-title" [title]="conv.title">{{ conv.title }}</span>
+                  <span class="conv-sub">{{ conv.message_count }} msgs</span>
+                </div>
+                <div class="conv-actions">
+                  <button
+                    class="action-btn"
+                    type="button"
+                    title="Rename conversation"
+                    (click)="startRename($event, conv)"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 20h9"/>
+                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                    </svg>
+                  </button>
+                  <button
+                    class="action-btn delete-btn"
+                    type="button"
+                    title="Delete conversation"
+                    (click)="onDelete($event, conv.id)"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+                    </svg>
+                  </button>
+                </div>
+              }
             </div>
           }
         }
@@ -221,19 +251,46 @@ import { ConversationSummary } from '../../core/models/conversation.model';
       color: var(--text-muted);
     }
 
-    .delete-btn {
+    .rename-input {
+      flex: 1;
+      min-width: 0;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--emotion-primary);
+      color: var(--text-primary);
+      font-size: 0.83rem;
+      outline: none;
+    }
+
+    .conv-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .conv-item:hover .conv-actions,
+    .conv-item.active .conv-actions {
+      opacity: 1;
+    }
+
+    .action-btn {
       background: transparent;
       border: none;
       color: var(--text-muted);
       padding: 4px;
       border-radius: 6px;
-      opacity: 0;
-      transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.15s ease, background 0.15s ease;
     }
 
-    .conv-item:hover .delete-btn,
-    .conv-item.active .delete-btn {
-      opacity: 1;
+    .action-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.1);
     }
 
     .delete-btn:hover {
@@ -282,6 +339,10 @@ import { ConversationSummary } from '../../core/models/conversation.model';
       .mobile-close {
         display: block;
       }
+
+      .conv-actions {
+        opacity: 1;
+      }
     }
   `],
 })
@@ -292,12 +353,49 @@ export class ConversationSidebarComponent {
 
   readonly newConversation = output<void>();
   readonly selectConversation = output<string>();
+  readonly renameConversation = output<{ id: string; title: string }>();
   readonly deleteConversation = output<string>();
   readonly openSettings = output<void>();
   readonly close = output<void>();
 
+  readonly editingId = signal<string | null>(null);
+  readonly editingTitle = signal<string>('');
+  private originalTitle = '';
+
   emotionColor(emotion: string | null | undefined): string {
     return getEmotionTheme(emotion).primary;
+  }
+
+  selectIfNotEditing(id: string): void {
+    if (this.editingId() === id) return;
+    this.selectConversation.emit(id);
+  }
+
+  startRename(event: Event, conv: ConversationSummary): void {
+    event.stopPropagation();
+    this.originalTitle = conv.title;
+    this.editingId.set(conv.id);
+    this.editingTitle.set(conv.title);
+    setTimeout(() => {
+      const inputEl = document.querySelector<HTMLInputElement>('.rename-input');
+      inputEl?.focus();
+      inputEl?.select();
+    }, 20);
+  }
+
+  saveRename(event: Event, id: string): void {
+    event.stopPropagation();
+    if (this.editingId() !== id) return;
+    const nextTitle = this.editingTitle().trim();
+    this.editingId.set(null);
+    if (nextTitle && nextTitle !== this.originalTitle) {
+      this.renameConversation.emit({ id, title: nextTitle });
+    }
+  }
+
+  cancelRename(event: Event): void {
+    event.stopPropagation();
+    this.editingId.set(null);
   }
 
   onDelete(event: Event, id: string): void {
