@@ -31,17 +31,17 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://moodai:moodai_password@localhost:5432/moodai"
 
     # LLM
-    llm_provider: Literal["openai", "gemini"] = "openai"
+    llm_provider: Literal["openai", "gemini"] = "gemini"
     openai_api_key: str = ""
     openai_base_url: str = ""
     gemini_api_key: str = ""
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = "gemini-3.5-flash-lite"
     llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     llm_max_tokens: int = Field(default=350, ge=32, le=4096)
     conversation_context_limit: int = Field(default=20, ge=2, le=100)
 
     # Speech-to-Text
-    stt_provider: Literal["openai_whisper", "gemini", "faster_whisper"] = "openai_whisper"
+    stt_provider: Literal["openai_whisper", "gemini", "faster_whisper"] = "gemini"
     stt_model: str = "whisper-1"
     gemini_stt_model: str = "gemini-3.5-flash-lite"
     stt_language: str = ""
