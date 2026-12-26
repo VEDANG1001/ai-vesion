@@ -98,13 +98,36 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db() -> None:
-    """Ensure tables exist on startup (safe complement to Alembic migrations)."""
+    """Ensure tables and newly added columns exist on startup."""
+    from sqlalchemy import inspect, text
+
     # Import models so metadata is fully populated
     from app.models import conversation, memory, message  # noqa: F401
 
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        # Idempotent schema backfill for existing databases not stamped by Alembic
+        def _ensure_usage_columns(sync_conn) -> None:
+            inspector = inspect(sync_conn)
+            if "conversations" not in inspector.get_table_names():
+                return
+            existing_cols = {col["name"] for col in inspector.get_columns("conversations")}
+            if "input_tokens" not in existing_cols:
+                sync_conn.execute(
+                    text(
+                        "ALTER TABLE conversations ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
+            if "output_tokens" not in existing_cols:
+                sync_conn.execute(
+                    text(
+                        "ALTER TABLE conversations ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
+
+        await conn.run_sync(_ensure_usage_columns)
     logger.info("Database schema verified.")
 
 
