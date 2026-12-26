@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # Speech-to-Text
     stt_provider: Literal["openai_whisper", "gemini", "faster_whisper"] = "gemini"
     stt_model: str = "whisper-1"
-    gemini_stt_model: str = "gemini-3.5-flash-lite"
+    gemini_stt_model: str = "gemini-3.1-flash-lite"
     stt_language: str = ""
     faster_whisper_model: str = "base"
     faster_whisper_device: str = "cpu"

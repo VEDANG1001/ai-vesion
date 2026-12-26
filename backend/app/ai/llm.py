@@ -77,6 +77,30 @@ class LLMService:
         messages.append({"role": "user", "content": user_message})
         return messages
 
+    def _candidate_models(self) -> list[str]:
+        primary = self.settings.llm_model
+        if self.settings.llm_provider == "gemini":
+            return list(
+                dict.fromkeys(
+                    [
+                        primary,
+                        "gemini-3.5-flash-lite",
+                        "gemini-3.1-flash-lite",
+                        "gemini-3.5-flash",
+                        "gemini-flash-lite-latest",
+                    ]
+                )
+            )
+        return [primary]
+
+    @staticmethod
+    def _is_retryable_quota_error(exc: Exception) -> bool:
+        status_code = getattr(exc, "status_code", None)
+        if status_code in (429, 503, 404):
+            return True
+        msg = str(exc).lower()
+        return "429" in msg or "quota" in msg or "resource_exhausted" in msg or "503" in msg
+
     async def generate(
         self,
         user_message: str,
@@ -89,7 +113,7 @@ class LLMService:
         personal_memories: Sequence[str] = (),
         persona: str = "assistant",
     ) -> str:
-        """Generate a complete emotion-aware response."""
+        """Generate a complete emotion-aware response with automatic Gemini quota fallback."""
         client = self._get_client()
         messages = self._build_messages(
             user_message=user_message,
@@ -102,20 +126,34 @@ class LLMService:
             personal_memories=personal_memories,
             persona=persona,
         )
-        try:
-            completion = await client.chat.completions.create(
-                model=self.settings.llm_model,
-                messages=messages,  # type: ignore[arg-type]
-                temperature=self.settings.llm_temperature,
-                max_tokens=self.settings.llm_max_tokens,
-            )
-            return (completion.choices[0].message.content or "").strip()
-        except Exception as exc:
-            logger.exception("LLM generation failed.")
+        last_exc: Exception | None = None
+        for model in self._candidate_models():
+            try:
+                completion = await client.chat.completions.create(
+                    model=model,
+                    messages=messages,  # type: ignore[arg-type]
+                    temperature=self.settings.llm_temperature,
+                    max_tokens=self.settings.llm_max_tokens,
+                )
+                return (completion.choices[0].message.content or "").strip()
+            except Exception as exc:
+                last_exc = exc
+                if self._is_retryable_quota_error(exc) and self.settings.llm_provider == "gemini":
+                    logger.warning("Gemini LLM model '%s' hit %s; trying fallback.", model, exc)
+                    continue
+                logger.exception("LLM generation failed.")
+                raise ProviderError(
+                    f"LLM provider error: {exc}",
+                    code="llm_provider_error",
+                ) from exc
+
+        if last_exc and self._is_retryable_quota_error(last_exc):
             raise ProviderError(
-                f"LLM provider error: {exc}",
-                code="llm_provider_error",
-            ) from exc
+                "Free Gemini quota is temporarily full. Please wait a minute and try again.",
+                code="llm_quota_exceeded",
+                status_code=429,
+            )
+        raise ProviderError(f"LLM provider error: {last_exc}", code="llm_provider_error")
 
     async def stream(
         self,
@@ -129,7 +167,7 @@ class LLMService:
         personal_memories: Sequence[str] = (),
         persona: str = "assistant",
     ) -> AsyncIterator[str]:
-        """Yield LLM response text deltas in real time."""
+        """Yield LLM response text deltas in real time with automatic Gemini quota fallback."""
         client = self._get_client()
         messages = self._build_messages(
             user_message=user_message,
@@ -142,23 +180,44 @@ class LLMService:
             personal_memories=personal_memories,
             persona=persona,
         )
-        try:
-            stream = await client.chat.completions.create(
-                model=self.settings.llm_model,
-                messages=messages,  # type: ignore[arg-type]
-                temperature=self.settings.llm_temperature,
-                max_tokens=self.settings.llm_max_tokens,
-                stream=True,
-            )
-            async for chunk in stream:
-                if not chunk.choices:
+        last_exc: Exception | None = None
+        for model in self._candidate_models():
+            yielded_any = False
+            try:
+                stream = await client.chat.completions.create(
+                    model=model,
+                    messages=messages,  # type: ignore[arg-type]
+                    temperature=self.settings.llm_temperature,
+                    max_tokens=self.settings.llm_max_tokens,
+                    stream=True,
+                )
+                async for chunk in stream:
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta
+                    if delta and delta.content:
+                        yielded_any = True
+                        yield delta.content
+                return
+            except Exception as exc:
+                last_exc = exc
+                if (
+                    not yielded_any
+                    and self._is_retryable_quota_error(exc)
+                    and self.settings.llm_provider == "gemini"
+                ):
+                    logger.warning("Gemini stream model '%s' hit %s; trying fallback.", model, exc)
                     continue
-                delta = chunk.choices[0].delta
-                if delta and delta.content:
-                    yield delta.content
-        except Exception as exc:
-            logger.exception("LLM streaming failed.")
+                logger.exception("LLM streaming failed.")
+                raise ProviderError(
+                    f"LLM streaming error: {exc}",
+                    code="llm_provider_error",
+                ) from exc
+
+        if last_exc and self._is_retryable_quota_error(last_exc):
             raise ProviderError(
-                f"LLM streaming error: {exc}",
-                code="llm_provider_error",
-            ) from exc
+                "Free Gemini quota is temporarily full. Please wait a minute and try again.",
+                code="llm_quota_exceeded",
+                status_code=429,
+            )
+        raise ProviderError(f"LLM streaming error: {last_exc}", code="llm_provider_error")

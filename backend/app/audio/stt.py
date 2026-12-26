@@ -119,8 +119,18 @@ class SpeechToTextService:
         if language:
             prompt += f" Expected language: {language}."
 
-        model = self.settings.gemini_stt_model or "gemini-3.5-flash-lite"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        primary_model = self.settings.gemini_stt_model or "gemini-3.1-flash-lite"
+        fallback_models = [
+            primary_model,
+            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-flash-lite-latest",
+            "gemini-flash-latest",
+        ]
+        # Deduplicate while preserving order
+        models_to_try = list(dict.fromkeys(m for m in fallback_models if m))
+
         payload = {
             "contents": [
                 {
@@ -139,35 +149,64 @@ class SpeechToTextService:
         }
 
         try:
+            last_error: str | None = None
             async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    url,
-                    headers={"x-goog-api-key": gemini_key},
-                    json=payload,
-                )
-                if resp.status_code >= 400:
-                    raise ProviderError(
-                        f"Gemini STT error (HTTP {resp.status_code}): {resp.text[:300]}",
-                        code="stt_provider_error",
+                for model in models_to_try:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                    resp = await client.post(
+                        url,
+                        headers={"x-goog-api-key": gemini_key},
+                        json=payload,
                     )
-                data = resp.json()
+                    if resp.status_code in (429, 503, 404):
+                        last_error = f"HTTP {resp.status_code}"
+                        logger.warning(
+                            "Gemini STT model '%s' returned %s; trying next fallback model.",
+                            model,
+                            resp.status_code,
+                        )
+                        continue
+                    if resp.status_code >= 400:
+                        raise ProviderError(
+                            f"Could not transcribe audio (HTTP {resp.status_code}).",
+                            code="stt_provider_error",
+                        )
 
-            candidates = data.get("candidates") or []
-            parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-            text = " ".join((p.get("text") or "").strip() for p in parts if p.get("text")).strip()
-            return TranscriptionResponse(
-                text=text,
-                language=language,
-                duration_seconds=None,
-                provider="gemini",
-                model=model,
+                    data = resp.json()
+                    candidates = data.get("candidates") or []
+                    parts = (
+                        (candidates[0].get("content") or {}).get("parts") or []
+                        if candidates
+                        else []
+                    )
+                    text = " ".join(
+                        (p.get("text") or "").strip() for p in parts if p.get("text")
+                    ).strip()
+                    return TranscriptionResponse(
+                        text=text,
+                        language=language,
+                        duration_seconds=None,
+                        provider="gemini",
+                        model=model,
+                    )
+
+            if last_error == "HTTP 429":
+                raise ProviderError(
+                    "Free Gemini voice quota is temporarily full. Please wait a minute and try again, "
+                    "or type your message below.",
+                    code="stt_quota_exceeded",
+                    status_code=429,
+                )
+            raise ProviderError(
+                f"Gemini speech-to-text is temporarily unavailable ({last_error}). Please try again.",
+                code="stt_provider_error",
             )
         except ProviderError:
             raise
         except Exception as exc:
             logger.exception("Gemini STT transcription failed.")
             raise ProviderError(
-                f"Gemini STT provider error: {exc}",
+                f"Speech-to-text error: {exc}",
                 code="stt_provider_error",
             ) from exc
 
