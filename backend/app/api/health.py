@@ -8,6 +8,32 @@ from app.core.config import get_settings
 router = APIRouter(tags=["Health & Status"])
 
 
+AVAILABLE_VOICES = {
+    "edge": [
+        {"id": "en-US-AvaMultilingualNeural", "label": "Ava — Warm & Natural (Female)"},
+        {"id": "en-US-AndrewMultilingualNeural", "label": "Andrew — Calm & Mature (Male)"},
+        {"id": "en-US-EmmaMultilingualNeural", "label": "Emma — Bright & Clear (Female)"},
+        {"id": "en-US-BrianMultilingualNeural", "label": "Brian — Steady Conversational (Male)"},
+        {"id": "en-IN-NeerjaExpressiveNeural", "label": "Neerja — Expressive Indian English (Female)"},
+        {"id": "en-IN-PrabhatNeural", "label": "Prabhat — Clear Indian English (Male)"},
+    ],
+    "openai": [
+        {"id": "alloy", "label": "Alloy (Neutral)"},
+        {"id": "nova", "label": "Nova (Warm Female)"},
+        {"id": "shimmer", "label": "Shimmer (Clear Female)"},
+        {"id": "echo", "label": "Echo (Calm Male)"},
+        {"id": "fable", "label": "Fable (Expressive)"},
+        {"id": "onyx", "label": "Onyx (Deep Male)"},
+    ],
+    "elevenlabs": [
+        {"id": "21m00Tcm4TlvDq8ikWAM", "label": "Rachel (Default)"},
+    ],
+    "cartesia": [
+        {"id": "a0e99841-438c-4a64-b679-ae501e7d6091", "label": "Sonic English (Default)"},
+    ],
+}
+
+
 @router.get("/health")
 async def health_check() -> dict:
     """Return service health and active AI provider readiness (no secrets exposed)."""
@@ -60,6 +86,7 @@ async def health_check() -> dict:
                     if settings.tts_provider == "edge"
                     else settings.tts_default_voice
                 ),
+                "available_voices": AVAILABLE_VOICES,
                 "edge_configured": True,
                 "openai_configured": settings.has_openai_key,
                 "elevenlabs_configured": settings.has_elevenlabs_key,

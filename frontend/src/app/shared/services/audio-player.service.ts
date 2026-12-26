@@ -13,6 +13,7 @@ export class AudioPlayerService {
   private analyser: AnalyserNode | null = null;
   private activeSources = new Set<AudioBufferSourceNode>();
   private queue: QueuedChunk[] = [];
+  private replayChunks: QueuedChunk[] = [];
   private isDecoding = false;
   private nextStartTime = 0;
   private levelTimer: number | null = null;
@@ -22,6 +23,8 @@ export class AudioPlayerService {
   readonly speaking = signal(false);
   readonly muted = signal(false);
   readonly outputLevel = signal(0);
+  // Set true if browser autoplay blocks audio.play() / ctx.resume()
+  readonly autoplayBlocked = signal(false);
 
   private ensureContext(): AudioContext {
     if (!this.audioContext) {
@@ -41,9 +44,6 @@ export class AudioPlayerService {
       this.compressor.connect(this.analyser);
       this.analyser.connect(this.audioContext.destination);
     }
-    if (this.audioContext.state === 'suspended') {
-      this.audioContext.resume().catch(() => {});
-    }
     return this.audioContext;
   }
 
@@ -55,10 +55,34 @@ export class AudioPlayerService {
       if (this.currentTurnId !== null && turnId < this.currentTurnId) {
         return;
       }
+      if (this.currentTurnId !== turnId) {
+        this.replayChunks = [];
+      }
       this.currentTurnId = turnId;
     }
-    this.queue.push({ base64, mimeType, turnId });
+    const chunk: QueuedChunk = { base64, mimeType, turnId };
+    this.replayChunks.push(chunk);
+    this.queue.push(chunk);
     this.pumpQueue();
+  }
+
+  /** Manual play button handler when autoplay was rejected by the browser. */
+  async replayBlockedAudio(): Promise<void> {
+    if (this.replayChunks.length === 0) {
+      this.autoplayBlocked.set(false);
+      return;
+    }
+    try {
+      const ctx = this.ensureContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      this.autoplayBlocked.set(false);
+      this.queue = [...this.replayChunks];
+      this.pumpQueue();
+    } catch {
+      this.autoplayBlocked.set(true);
+    }
   }
 
   stopAll(): void {
@@ -68,6 +92,7 @@ export class AudioPlayerService {
     this.nextStartTime = 0;
     this.speaking.set(false);
     this.outputLevel.set(0);
+    this.autoplayBlocked.set(false);
 
     if (this.levelTimer !== null) {
       cancelAnimationFrame(this.levelTimer);
@@ -127,6 +152,23 @@ export class AudioPlayerService {
 
         try {
           const ctx = this.ensureContext();
+          if (ctx.state === 'suspended') {
+            try {
+              await ctx.resume();
+            } catch {
+              this.autoplayBlocked.set(true);
+              this.speaking.set(false);
+              return;
+            }
+            if ((ctx.state as AudioContextState) !== 'running') {
+              // Browser autoplay policy blocked audio without user gesture
+              this.autoplayBlocked.set(true);
+              this.queue.unshift(next);
+              this.speaking.set(false);
+              return;
+            }
+          }
+
           const arrayBuffer = this.base64ToArrayBuffer(next.base64);
           const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
 
@@ -143,6 +185,7 @@ export class AudioPlayerService {
           this.nextStartTime = startAt + audioBuffer.duration;
 
           this.activeSources.add(source);
+          this.autoplayBlocked.set(false);
           if (!this.speaking()) {
             this.speaking.set(true);
             this.startLevelMonitor();
@@ -165,6 +208,7 @@ export class AudioPlayerService {
           source.start(startAt);
         } catch (err) {
           console.warn('[MoodAI Player] Failed to decode/play audio chunk:', err);
+          this.autoplayBlocked.set(true);
         }
       }
     } finally {
@@ -174,7 +218,7 @@ export class AudioPlayerService {
           this.speaking.set(false);
           this.outputLevel.set(0);
           this.nextStartTime = 0;
-        } else if (this.queue.length > 0) {
+        } else if (this.queue.length > 0 && !this.autoplayBlocked()) {
           this.pumpQueue();
         }
       }

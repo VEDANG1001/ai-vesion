@@ -9,7 +9,7 @@ import { ConversationSummary } from '../../core/models/conversation.model';
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <aside class="sidebar glass-panel" [class.open]="open()">
+    <aside class="sidebar glass-panel" [class.open]="open()" (click)="clearConfirm()">
       <div class="sidebar-header">
         <div class="brand">
           <span class="brand-orb"></span>
@@ -28,8 +28,18 @@ import { ConversationSummary } from '../../core/models/conversation.model';
       <div class="section-label">Conversations</div>
 
       <div class="conversation-list">
-        @if (conversations().length === 0) {
-          <div class="empty-list">No conversations yet. Start speaking or click New conversation.</div>
+        @if (loading()) {
+          @for (n of [1, 2, 3, 4]; track n) {
+            <div class="skeleton-row">
+              <span class="skel-dot"></span>
+              <div class="skel-lines">
+                <span class="skel-bar title"></span>
+                <span class="skel-bar sub"></span>
+              </div>
+            </div>
+          }
+        } @else if (conversations().length === 0) {
+          <div class="empty-list">No conversations yet. Start speaking or type a message to begin.</div>
         } @else {
           @for (conv of conversations(); track conv.id) {
             <div
@@ -78,13 +88,19 @@ import { ConversationSummary } from '../../core/models/conversation.model';
                   </button>
                   <button
                     class="action-btn delete-btn"
+                    [class.confirming]="confirmId() === conv.id"
+                    [disabled]="conv.message_count === 0"
                     type="button"
-                    title="Delete conversation"
-                    (click)="onDelete($event, conv.id)"
+                    [title]="conv.message_count === 0 ? 'Empty conversation' : (confirmId() === conv.id ? 'Click again to delete' : 'Delete conversation')"
+                    (click)="onDeleteClick($event, conv)"
                   >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
-                    </svg>
+                    @if (confirmId() === conv.id) {
+                      <span class="confirm-label">Sure?</span>
+                    } @else {
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+                      </svg>
+                    }
                   </button>
                 </div>
               }
@@ -197,6 +213,52 @@ import { ConversationSummary } from '../../core/models/conversation.model';
       padding-right: 2px;
     }
 
+    /* Loading skeletons */
+    .skeleton-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .skel-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+    }
+
+    .skel-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .skel-bar {
+      display: block;
+      border-radius: 6px;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.05) 25%,
+        rgba(255, 255, 255, 0.12) 50%,
+        rgba(255, 255, 255, 0.05) 75%
+      );
+      background-size: 200% 100%;
+      animation: skelShimmer 1.4s ease-in-out infinite;
+    }
+
+    .skel-bar.title { height: 10px; width: 78%; }
+    .skel-bar.sub { height: 8px; width: 38%; }
+
+    @keyframes skelShimmer {
+      from { background-position: 200% 0; }
+      to { background-position: -200% 0; }
+    }
+
     .empty-list {
       padding: 16px 8px;
       font-size: 0.8rem;
@@ -288,14 +350,33 @@ import { ConversationSummary } from '../../core/models/conversation.model';
       transition: color 0.15s ease, background 0.15s ease;
     }
 
-    .action-btn:hover {
+    .action-btn:hover:not(:disabled) {
       color: var(--text-primary);
       background: rgba(255, 255, 255, 0.1);
     }
 
-    .delete-btn:hover {
+    .action-btn:disabled {
+      opacity: 0.28;
+      cursor: not-allowed;
+    }
+
+    .delete-btn:hover:not(:disabled) {
       color: var(--danger);
       background: rgba(248, 113, 113, 0.12);
+    }
+
+    .delete-btn.confirming {
+      opacity: 1;
+      color: #fecaca;
+      background: rgba(248, 113, 113, 0.28);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      padding: 2px 7px;
+    }
+
+    .confirm-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      white-space: nowrap;
     }
 
     .sidebar-footer {
@@ -349,6 +430,7 @@ import { ConversationSummary } from '../../core/models/conversation.model';
 export class ConversationSidebarComponent {
   readonly conversations = input<ConversationSummary[]>([]);
   readonly activeId = input<string | null>(null);
+  readonly loading = input<boolean>(false);
   readonly open = input<boolean>(false);
 
   readonly newConversation = output<void>();
@@ -360,6 +442,8 @@ export class ConversationSidebarComponent {
 
   readonly editingId = signal<string | null>(null);
   readonly editingTitle = signal<string>('');
+  readonly confirmId = signal<string | null>(null);
+  private confirmTimer: ReturnType<typeof setTimeout> | null = null;
   private originalTitle = '';
 
   emotionColor(emotion: string | null | undefined): string {
@@ -368,11 +452,13 @@ export class ConversationSidebarComponent {
 
   selectIfNotEditing(id: string): void {
     if (this.editingId() === id) return;
+    this.clearConfirm();
     this.selectConversation.emit(id);
   }
 
   startRename(event: Event, conv: ConversationSummary): void {
     event.stopPropagation();
+    this.clearConfirm();
     this.originalTitle = conv.title;
     this.editingId.set(conv.id);
     this.editingTitle.set(conv.title);
@@ -398,8 +484,26 @@ export class ConversationSidebarComponent {
     this.editingId.set(null);
   }
 
-  onDelete(event: Event, id: string): void {
+  onDeleteClick(event: Event, conv: ConversationSummary): void {
     event.stopPropagation();
-    this.deleteConversation.emit(id);
+    if (conv.message_count === 0) return;
+    if (this.confirmId() === conv.id) {
+      this.clearConfirm();
+      this.deleteConversation.emit(conv.id);
+    } else {
+      this.confirmId.set(conv.id);
+      if (this.confirmTimer) clearTimeout(this.confirmTimer);
+      this.confirmTimer = setTimeout(() => this.confirmId.set(null), 4000);
+    }
+  }
+
+  clearConfirm(): void {
+    if (this.confirmTimer) {
+      clearTimeout(this.confirmTimer);
+      this.confirmTimer = null;
+    }
+    if (this.confirmId() !== null) {
+      this.confirmId.set(null);
+    }
   }
 }

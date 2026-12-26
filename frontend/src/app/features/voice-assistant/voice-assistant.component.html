@@ -3,6 +3,7 @@
   <app-conversation-sidebar
     [conversations]="conversations()"
     [activeId]="activeConversationId()"
+    [loading]="conversationsLoading()"
     [open]="sidebarOpen()"
     (newConversation)="createNewConversation()"
     (selectConversation)="selectConversation($event)"
@@ -27,8 +28,13 @@
 
         <app-status-pill [state]="uiState()" />
 
-        <span class="conn-indicator" [class.online]="wsConnected()" [title]="wsConnected() ? 'Live WebSocket connected' : 'Connecting...'">
-          {{ wsConnected() ? 'Live' : 'Offline' }}
+        <span
+          class="conn-indicator"
+          [class.online]="wsStatus() === 'live'"
+          [class.offline]="wsStatus() === 'offline'"
+          [title]="wsStatus() === 'live' ? 'Live WebSocket connected' : (wsStatus() === 'offline' ? 'Connection lost — retrying' : 'Ready to connect')"
+        >
+          {{ wsStatus() === 'live' ? 'Live' : (wsStatus() === 'offline' ? 'Offline' : 'Ready') }}
         </span>
 
         <button
@@ -100,11 +106,16 @@
             <p class="caption-user">“{{ liveTranscript() }}”</p>
           }
           @if (streamingResponse()) {
-            <p class="caption-ai">{{ streamingResponse() }}</p>
+            <div class="caption-ai md-content" [innerHTML]="streamingResponse() | safeMarkdown"></div>
           } @else if (!liveTranscript()) {
             <p class="caption-hint">
               {{ micActive() ? 'Speak naturally — MoodAI adapts to your tone in real time.' : 'Tap the microphone to start a hands-free voice conversation.' }}
             </p>
+          }
+          @if (autoplayBlocked()) {
+            <button class="replay-btn" type="button" (click)="replayBlockedAudio()">
+              ▶ Play reply audio
+            </button>
           }
         </div>
 
@@ -221,14 +232,18 @@
                     <span class="msg-tag">interrupted</span>
                   }
                 </div>
-                <p class="msg-text">{{ msg.content }}</p>
+                @if (msg.role === 'assistant') {
+                  <div class="msg-text md-content" [innerHTML]="msg.content | safeMarkdown"></div>
+                } @else {
+                  <p class="msg-text plain-text">{{ msg.content }}</p>
+                }
               </div>
             }
 
             @if (streamingResponse()) {
               <div class="msg-bubble assistant streaming">
                 <div class="msg-role"><span>MoodAI</span></div>
-                <p class="msg-text">{{ streamingResponse() }}</p>
+                <div class="msg-text md-content" [innerHTML]="streamingResponse() | safeMarkdown"></div>
               </div>
             }
           </div>

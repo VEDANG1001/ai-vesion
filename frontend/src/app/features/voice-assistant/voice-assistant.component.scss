@@ -17,10 +17,11 @@
 
 .top-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 14px 20px;
-  gap: 12px;
+  gap: 10px 12px;
   z-index: 10;
 }
 
@@ -36,9 +37,15 @@
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+}
+
+.conn-indicator.offline {
   color: #fca5a5;
   background: rgba(248, 113, 113, 0.12);
-  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-color: rgba(248, 113, 113, 0.25);
 }
 
 .conn-indicator.online {
@@ -163,6 +170,22 @@
   margin: 0;
   font-size: 0.88rem;
   color: var(--text-muted);
+}
+
+.replay-btn {
+  align-self: center;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--emotion-primary);
+  background: rgba(108, 140, 255, 0.16);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition: background 0.18s ease;
+}
+
+.replay-btn:hover {
+  background: rgba(108, 140, 255, 0.28);
 }
 
 .controls-dock {
@@ -321,9 +344,47 @@
 .msg-text {
   margin: 0;
   font-size: 0.86rem;
-  line-height: 1.48;
+  line-height: 1.5;
   color: var(--text-primary);
+}
+
+.msg-text.plain-text {
   white-space: pre-wrap;
+}
+
+.md-content {
+  ::ng-deep p {
+    margin: 0 0 0.55em;
+  }
+
+  ::ng-deep p:last-child {
+    margin-bottom: 0;
+  }
+
+  ::ng-deep ul,
+  ::ng-deep ol {
+    margin: 0.35em 0 0.55em;
+    padding-left: 1.35em;
+  }
+
+  ::ng-deep li {
+    margin: 0.2em 0;
+  }
+
+  ::ng-deep code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 0.82em;
+  }
+
+  ::ng-deep pre {
+    margin: 0.5em 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.35);
+    overflow-x: auto;
+  }
 }
 
 .text-input-bar {
@@ -407,5 +468,15 @@
 @media (max-width: 900px) {
   .menu-btn {
     display: inline-flex;
+  }
+}
+
+@media (max-width: 420px) {
+  app-mood-badge {
+    display: none;
+  }
+
+  .top-bar {
+    padding: 12px 12px;
   }
 }

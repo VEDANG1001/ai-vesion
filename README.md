@@ -197,3 +197,14 @@ The Angular dev server runs at http://localhost:4200 and proxies `/api` and `/ws
 - Personal memory is **disabled by default** and strictly **opt-in / consent-based** (`PUT /api/v1/memory/consent`).
 - Users can view and delete conversations and individual memory entries at any time.
 - API keys are loaded strictly from environment variables and never exposed to the frontend.
+
+---
+
+## Renaming & Redeploying Order (Important!)
+
+When renaming the Vercel or Render project, the public URL changes. Follow this exact order so CORS never breaks the app:
+
+1. **Rename the project in Vercel Settings** (gives you the new `https://<new-name>.vercel.app` URL).
+2. **Update the frontend API base URL** (`BACKEND_ORIGIN` in `frontend/src/environments/environment.prod.ts`, or your host's API env var) and redeploy.
+3. **Add the new frontend domain to `CORS_ORIGINS` on Render** (no trailing slash) and save/redeploy. *(Forgetting CORS makes the app look dead with `0 Unknown Error`!)*
+4. **Update the live URL in `README.md` and your portfolio / social preview meta tags (`frontend/src/index.html`).**

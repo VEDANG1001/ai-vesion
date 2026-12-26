@@ -26,6 +26,7 @@ import { MoodBadgeComponent } from '../../shared/components/mood-badge/mood-badg
 import { StatusPillComponent } from '../../shared/components/status-pill/status-pill.component';
 import { AudioCaptureService } from '../../shared/services/audio-capture.service';
 import { AudioPlayerService } from '../../shared/services/audio-player.service';
+import { SafeMarkdownPipe } from '../../shared/pipes/safe-markdown.pipe';
 import { ConversationSidebarComponent } from '../conversations/conversation-sidebar.component';
 import { SettingsPanelComponent } from '../settings/settings-panel.component';
 
@@ -41,6 +42,7 @@ import { SettingsPanelComponent } from '../settings/settings-panel.component';
     StatusPillComponent,
     ConversationSidebarComponent,
     SettingsPanelComponent,
+    SafeMarkdownPipe,
   ],
   templateUrl: './voice-assistant.component.html',
   styleUrl: './voice-assistant.component.scss',
@@ -59,6 +61,7 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
 
   readonly settings = this.settingsService.settings;
   readonly conversations = signal<ConversationSummary[]>([]);
+  readonly conversationsLoading = signal<boolean>(true);
   readonly activeConversationId = signal<string | null>(null);
   readonly messages = signal<Message[]>([]);
   readonly uiState = signal<VoiceUIState>('idle');
@@ -76,7 +79,11 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   readonly micActive = this.capture.micActive;
   readonly micMuted = this.capture.muted;
   readonly speakerMuted = this.player.muted;
+  readonly autoplayBlocked = this.player.autoplayBlocked;
+  readonly wsStatus = this.ws.status;
   readonly wsConnected = this.ws.connected;
+
+  private creatingConversation = false;
 
   readonly activeLevel = computed(() =>
     this.uiState() === 'speaking' ? this.player.outputLevel() : this.capture.level()
@@ -136,18 +143,20 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
       })
     );
 
-    // Client VAD completed an utterance -> send WAV over WebSocket
+    // Client VAD completed an utterance -> create draft conversation lazily if needed, then send WAV
     this.subs.add(
-      this.capture.utteranceReady$.subscribe((utt) => {
-        if (!this.activeConversationId()) {
+      this.capture.utteranceReady$.subscribe(async (utt) => {
+        if (!this.settings().continuousMode && this.micActive()) {
           return;
         }
-        if (this.settings().continuousMode || !this.micActive()) {
-          const sent = this.ws.sendAudioUtterance(utt.wavBase64, 'audio/wav');
-          if (!sent) {
-            this.errorBanner.set('Voice WebSocket is reconnecting. Please try again.');
-            this.uiState.set('error');
-          }
+        const convId = await this.ensureConversationReady();
+        if (!convId) {
+          return;
+        }
+        const sent = this.ws.sendAudioUtterance(utt.wavBase64, 'audio/wav');
+        if (!sent) {
+          this.errorBanner.set('Voice connection is reconnecting. Please try again.');
+          this.uiState.set('error');
         }
       })
     );
@@ -195,42 +204,93 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   }
 
   loadConversations(selectFirst = false): void {
+    if (selectFirst) {
+      this.conversationsLoading.set(true);
+    }
     this.api.listConversations().subscribe({
       next: (list) => {
         this.conversations.set(list);
+        this.conversationsLoading.set(false);
         if (selectFirst) {
           if (list.length > 0) {
             this.selectConversation(list[0].id);
           } else {
-            this.createNewConversation();
+            this.startLocalDraft();
           }
         }
       },
       error: () => {
+        this.conversationsLoading.set(false);
         if (selectFirst && !this.activeConversationId()) {
-          this.createNewConversation();
+          this.startLocalDraft();
         }
       },
     });
   }
 
+  /** Clicking New Conversation keeps a local draft only — no POST until first message is sent. */
   createNewConversation(): void {
     this.stopAIResponse(false);
-    this.api.createConversation('New Conversation').subscribe({
-      next: (conv) => {
-        this.activeConversationId.set(conv.id);
-        this.messages.set([]);
-        this.liveTranscript.set('');
-        this.streamingResponse.set('');
-        this.latestEmotion.set(null);
-        this.errorBanner.set(null);
-        this.uiState.set(this.micActive() && !this.micMuted() ? 'listening' : 'idle');
-        this.ws.connect(conv.id);
-        this.loadConversations(false);
-        this.sidebarOpen.set(false);
-      },
-      error: (err) => this.notify.show(err.message, 'error'),
-    });
+    this.startLocalDraft();
+    this.sidebarOpen.set(false);
+  }
+
+  private startLocalDraft(): void {
+    this.ws.disconnect(false); // keeps status 'ready'
+    this.activeConversationId.set(null);
+    this.messages.set([]);
+    this.liveTranscript.set('');
+    this.streamingResponse.set('');
+    this.latestEmotion.set(null);
+    this.errorBanner.set(null);
+    this.uiState.set(this.micActive() && !this.micMuted() ? 'listening' : 'idle');
+  }
+
+  /** Creates a conversation on the backend only when the first real message/utterance is sent. */
+  private async ensureConversationReady(): Promise<string | null> {
+    const existing = this.activeConversationId();
+    if (existing) {
+      const ok = await this.ws.ensureConnected(existing);
+      if (ok) this.applyAudioSettings();
+      return ok ? existing : null;
+    }
+    if (this.creatingConversation) {
+      return null;
+    }
+    this.creatingConversation = true;
+    try {
+      const conv = await new Promise<any>((resolve, reject) => {
+        this.api.createConversation('New Conversation').subscribe({
+          next: resolve,
+          error: reject,
+        });
+      });
+      this.activeConversationId.set(conv.id);
+      this.conversations.update((list) => [
+        {
+          id: conv.id,
+          title: conv.title,
+          last_emotion: conv.last_emotion,
+          message_count: 0,
+          created_at: conv.created_at,
+          updated_at: conv.updated_at,
+        },
+        ...list,
+      ]);
+      const ok = await this.ws.ensureConnected(conv.id);
+      if (!ok) {
+        this.errorBanner.set('Could not connect to live voice server.');
+        this.uiState.set('error');
+        return null;
+      }
+      this.applyAudioSettings();
+      return conv.id;
+    } catch (err: any) {
+      this.notify.show(err?.message || 'Could not start conversation.', 'error');
+      return null;
+    } finally {
+      this.creatingConversation = false;
+    }
   }
 
   selectConversation(id: string): void {
@@ -277,11 +337,15 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
         const wasActive = this.activeConversationId() === id;
         this.conversations.update((list) => list.filter((c) => c.id !== id));
         if (wasActive) {
+          this.messages.set([]);
+          this.liveTranscript.set('');
+          this.streamingResponse.set('');
+          this.latestEmotion.set(null);
           const remaining = this.conversations();
           if (remaining.length > 0) {
             this.selectConversation(remaining[0].id);
           } else {
-            this.createNewConversation();
+            this.startLocalDraft();
           }
         }
       },
@@ -296,10 +360,6 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
         this.uiState.set('idle');
       }
       return;
-    }
-
-    if (!this.activeConversationId()) {
-      this.createNewConversation();
     }
 
     const ok = await this.capture.start();
@@ -336,17 +396,23 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     }
   }
 
-  sendTypedMessage(): void {
+  replayBlockedAudio(): void {
+    this.player.replayBlockedAudio();
+  }
+
+  async sendTypedMessage(): Promise<void> {
     const text = this.typedInput().trim();
     if (!text) return;
-    if (!this.activeConversationId()) {
-      this.createNewConversation();
-      return;
-    }
     this.errorBanner.set(null);
     this.typedInput.set('');
     this.liveTranscript.set(text);
     this.streamingResponse.set('');
+
+    const convId = await this.ensureConversationReady();
+    if (!convId) {
+      this.uiState.set('error');
+      return;
+    }
     const sent = this.ws.sendTextMessage(text);
     if (!sent) {
       this.errorBanner.set('Not connected to MoodAI backend WebSocket.');

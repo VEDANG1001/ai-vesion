@@ -14,6 +14,11 @@ export interface WSEnvelope<T = any> {
   payload?: T;
 }
 
+export interface VoiceOption {
+  id: string;
+  label: string;
+}
+
 export interface ProviderStatus {
   status: string;
   app: string;
@@ -25,6 +30,7 @@ export interface ProviderStatus {
     tts: {
       provider: string;
       default_voice: string;
+      available_voices?: Record<string, VoiceOption[]>;
       edge_configured?: boolean;
       openai_configured: boolean;
       elevenlabs_configured: boolean;

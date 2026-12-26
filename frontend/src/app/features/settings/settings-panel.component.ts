@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/services/api.service';
@@ -6,7 +6,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { MemoryState } from '../../core/models/conversation.model';
 import { MoodAISettings } from '../../core/models/settings.model';
-import { ProviderStatus } from '../../core/models/voice-state.model';
+import { ProviderStatus, VoiceOption } from '../../core/models/voice-state.model';
 
 @Component({
   selector: 'app-settings-panel',
@@ -33,15 +33,15 @@ import { ProviderStatus } from '../../core/models/voice-state.model';
                   </div>
                   <div class="provider-chip" [class.ok]="s.providers.stt.configured">
                     <span class="dot"></span>
-                    <span>STT: {{ s.providers.stt.provider }}</span>
+                    <span>Your voice: {{ s.providers.stt.provider }}</span>
                   </div>
                   <div class="provider-chip" [class.ok]="s.providers.ser.enabled">
                     <span class="dot"></span>
-                    <span>SER: {{ s.providers.ser.enabled ? 'Active' : 'Off' }}</span>
+                    <span>Emotion detection: {{ s.providers.ser.enabled ? 'Active' : 'Off' }}</span>
                   </div>
                   <div class="provider-chip" [class.ok]="s.providers.tts.edge_configured || s.providers.tts.openai_configured || s.providers.tts.elevenlabs_configured || s.providers.tts.cartesia_configured">
                     <span class="dot"></span>
-                    <span>TTS: {{ s.providers.tts.provider }}</span>
+                    <span>Reply voice: {{ s.providers.tts.provider }}</span>
                   </div>
                 </div>
               </section>
@@ -107,43 +107,30 @@ import { ProviderStatus } from '../../core/models/voice-state.model';
               </label>
 
               <div class="field-row">
-                <label class="label-title">TTS Provider</label>
+                <label class="label-title">Reply voice provider</label>
                 <select
                   class="select-input"
                   [ngModel]="settings().ttsProvider"
-                  (ngModelChange)="updateSetting('ttsProvider', $event)"
+                  (ngModelChange)="onProviderChange($event)"
                 >
-                  <option value="edge">Edge Neural TTS (Free)</option>
-                  <option value="openai">OpenAI TTS</option>
+                  <option value="edge">Edge Neural Voice (Free)</option>
+                  <option value="openai">OpenAI Voice</option>
                   <option value="elevenlabs">ElevenLabs</option>
                   <option value="cartesia">Cartesia</option>
                 </select>
               </div>
 
               <div class="field-row">
-                <label class="label-title">Voice</label>
-                @if (settings().ttsProvider === 'edge') {
-                  <select
-                    class="select-input"
-                    [ngModel]="settings().ttsVoice"
-                    (ngModelChange)="updateSetting('ttsVoice', $event)"
-                  >
-                    <option value="en-US-AvaMultilingualNeural">Ava — Warm & Natural (Female, Recommended)</option>
-                    <option value="en-US-AndrewMultilingualNeural">Andrew — Calm & Mature (Male, Great for Caring Mode)</option>
-                    <option value="en-US-EmmaMultilingualNeural">Emma — Bright & Clear (Female)</option>
-                    <option value="en-US-BrianMultilingualNeural">Brian — Steady & Conversational (Male)</option>
-                    <option value="en-IN-NeerjaExpressiveNeural">Neerja — Expressive Indian English (Female)</option>
-                    <option value="en-IN-PrabhatNeural">Prabhat — Clear Indian English (Male)</option>
-                  </select>
-                } @else {
-                  <input
-                    class="text-input"
-                    type="text"
-                    [ngModel]="settings().ttsVoice"
-                    (ngModelChange)="updateSetting('ttsVoice', $event)"
-                    placeholder="alloy, nova, shimmer, or provider voice ID"
-                  />
-                }
+                <label class="label-title">Reply voice</label>
+                <select
+                  class="select-input"
+                  [ngModel]="settings().ttsVoice"
+                  (ngModelChange)="updateSetting('ttsVoice', $event)"
+                >
+                  @for (v of voiceOptions(); track v.id) {
+                    <option [value]="v.id">{{ v.label }}</option>
+                  }
+                </select>
               </div>
 
               <div class="field-row">
@@ -471,8 +458,33 @@ export class SettingsPanelComponent implements OnInit {
   readonly memoryState = signal<MemoryState | null>(null);
   newMemoryText = '';
 
+  readonly voiceOptions = computed<VoiceOption[]>(() => {
+    const provider = this.settings().ttsProvider;
+    const fromBackend = this.status()?.providers.tts.available_voices?.[provider];
+    if (fromBackend && fromBackend.length > 0) {
+      return fromBackend;
+    }
+    const fallbacks: Record<string, VoiceOption[]> = {
+      edge: [
+        { id: 'en-US-AvaMultilingualNeural', label: 'Ava — Warm & Natural (Female)' },
+        { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew — Calm & Mature (Male)' },
+      ],
+      openai: [{ id: 'alloy', label: 'Alloy (Neutral)' }],
+      elevenlabs: [{ id: '21m00Tcm4TlvDq8ikWAM', label: 'Rachel (Default)' }],
+      cartesia: [{ id: 'a0e99841-438c-4a64-b679-ae501e7d6091', label: 'Sonic English (Default)' }],
+    };
+    return fallbacks[provider] ?? fallbacks['edge'];
+  });
+
   ngOnInit(): void {
     this.loadMemoryState();
+  }
+
+  onProviderChange(provider: MoodAISettings['ttsProvider']): void {
+    const voices = this.status()?.providers.tts.available_voices?.[provider];
+    const defaultVoice = voices?.[0]?.id ?? this.settings().ttsVoice;
+    this.settingsService.update({ ttsProvider: provider, ttsVoice: defaultVoice });
+    this.configChanged.emit();
   }
 
   updateSetting<K extends keyof MoodAISettings>(key: K, value: MoodAISettings[K]): void {
