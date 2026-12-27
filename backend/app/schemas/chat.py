@@ -18,7 +18,7 @@ class ChatRespondRequest(BaseModel):
     emotion_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     emotion_intensity: float = Field(default=0.0, ge=0.0, le=1.0)
     emotion_is_uncertain: bool = True
-    persona: PersonaMode = "assistant"
+    persona: PersonaMode = "margaret"
     stream: bool = False
 
 

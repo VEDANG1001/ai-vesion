@@ -20,7 +20,7 @@ class VoiceSession:
     cancel_event: asyncio.Event | None = None
     tts_provider: str | None = None
     tts_voice: str | None = None
-    persona: str = "assistant"
+    persona: str = "margaret"
     escalated: bool = False
     recent_speech_rates: list[float] = field(default_factory=list)
     recent_emotions: list[tuple[str, float, float]] = field(default_factory=list)

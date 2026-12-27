@@ -14,14 +14,14 @@ export interface MoodAISettings {
 }
 
 export const DEFAULT_SETTINGS: MoodAISettings = {
-  persona: 'assistant',
+  persona: 'margaret',
   continuousMode: true,
   autoPlayVoice: true,
   bargeInEnabled: true,
   vadThreshold: 0.032,
   silenceTimeoutMs: 850,
   ttsProvider: 'edge',
-  ttsVoice: 'en-US-AvaMultilingualNeural',
+  ttsVoice: 'en-IN-NeerjaExpressiveNeural',
   showEmotionIndicator: true,
   showAcousticDetails: false,
 };

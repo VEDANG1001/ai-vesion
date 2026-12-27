@@ -202,11 +202,11 @@ async def voice_websocket(websocket: WebSocket, conversation_id: str) -> None:
             elif msg_type == "config":
                 session.tts_provider = data.get("tts_provider") or None
                 session.tts_voice = data.get("tts_voice") or None
-                requested_persona = (data.get("persona") or "assistant").strip().lower()
+                requested_persona = (data.get("persona") or "margaret").strip().lower()
                 session.persona = (
                     requested_persona
                     if requested_persona in {"assistant", "companion", "margaret"}
-                    else "assistant"
+                    else "margaret"
                 )
                 await session.send_json(
                     {
