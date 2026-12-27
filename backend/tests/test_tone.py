@@ -46,9 +46,28 @@ class PitchAndEnergyToneTests(unittest.TestCase):
         self.assertEqual(classify_student_tone(result), "patient")
 
     def test_mid_pitch_reads_neutral(self) -> None:
-        self.assertEqual(classify_student_tone(_acoustic_only(pitch_hz=165.0)), "neutral")
-        self.assertEqual(classify_student_tone(_acoustic_only(pitch_hz=185.0)), "neutral")
-        self.assertEqual(classify_student_tone(_acoustic_only(pitch_hz=200.0)), "neutral")
+        self.assertEqual(
+            classify_student_tone(_acoustic_only(pitch_hz=165.0, rms=0.07, intensity=0.45)),
+            "neutral",
+        )
+        self.assertEqual(
+            classify_student_tone(_acoustic_only(pitch_hz=185.0, rms=0.07, intensity=0.45)),
+            "neutral",
+        )
+        self.assertEqual(
+            classify_student_tone(_acoustic_only(pitch_hz=200.0, rms=0.07, intensity=0.45)),
+            "neutral",
+        )
+
+    def test_under_200hz_with_low_energy_reads_patient(self) -> None:
+        # Energy 5.5 (< 6.5) with pitch 185 Hz -> patient
+        result = _acoustic_only(pitch_hz=185.0, rms=0.055, intensity=0.48)
+        self.assertEqual(classify_student_tone(result), "patient")
+
+    def test_under_200hz_with_low_intensity_reads_patient(self) -> None:
+        # Intensity 38% (< 40%) with pitch 190 Hz -> patient
+        result = _acoustic_only(pitch_hz=190.0, rms=0.075, intensity=0.38)
+        self.assertEqual(classify_student_tone(result), "patient")
 
     def test_high_pitch_reads_rushed(self) -> None:
         result = _acoustic_only(pitch_hz=215.0, rms=0.05, intensity=0.48)

@@ -8,10 +8,13 @@ StudentTone = Literal["rushed", "patient", "neutral"]
 
 # Pitch (F0 mean in Hz) and vocal energy/intensity thresholds — independent of speaking speed.
 # - pitch_mean_hz < 165  -> patient (calm, lower vocal tone)
+# - pitch_mean_hz <= 200 and (rms_energy < 0.065 [Energy 6.5] or intensity < 0.40 [40%]) -> patient
 # - 165 <= pitch <= 200  -> neutral (natural conversational tone)
 # - pitch_mean_hz > 200  -> rushed  (raised, tenser vocal tone)
 PITCH_PATIENT_MAX_HZ = 165.0
 PITCH_RUSHED_MIN_HZ = 200.0
+POLITE_MAX_RMS_ENERGY = 0.065  # Shown as "Energy 6.5" in UI (rms_energy * 100)
+POLITE_MAX_INTENSITY = 0.40    # Shown as "Intensity 40%" in UI
 HIGH_RMS_ENERGY = 0.11
 HIGH_INTENSITY = 0.70
 RUSHED_INTENSITY = 0.50
@@ -69,5 +72,10 @@ def classify_student_tone(
     if 0 < pitch < PITCH_PATIENT_MAX_HZ:
         return "patient"
 
-    # 165 <= pitch <= 200 Hz (or pitch unavailable) -> neutral
+    if pitch <= PITCH_RUSHED_MIN_HZ and (
+        rms < POLITE_MAX_RMS_ENERGY or intensity < POLITE_MAX_INTENSITY
+    ):
+        return "patient"
+
+    # 165 <= pitch <= 200 Hz with normal energy/intensity (or pitch unavailable) -> neutral
     return "neutral"
