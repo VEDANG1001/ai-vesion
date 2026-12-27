@@ -263,7 +263,11 @@ class VoicePipelineService:
             recent_rates = list(getattr(session_state, "recent_speech_rates", [])) if session_state else []
             recent_emotions = list(getattr(session_state, "recent_emotions", [])) if session_state else []
 
-            student_tone = classify_student_tone(emotion_result, recent_rates)
+            student_tone = classify_student_tone(
+                emotion_result,
+                recent_rates,
+                confidence_floor=self.llm.settings.ser_confidence_threshold,
+            )
 
             # Record current speech rate & emotion into session history
             if session_state is not None:

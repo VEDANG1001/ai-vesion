@@ -47,6 +47,12 @@
         >
           {{ personaConfig[settings().persona].pillLabel }}
         </button>
+
+        @if (personaAck(); as ack) {
+          <span
+            class="conn-indicator"
+            [title]="'Persona the server accepted for this session'">server: {{ ack }}</span>
+        }
       </div>
 
       <div class="top-right">

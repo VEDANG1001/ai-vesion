@@ -76,6 +76,7 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
   readonly uiState = signal<VoiceUIState>('idle');
   readonly latestEmotion = signal<EmotionResult | null>(null);
   readonly lastTone = signal<string | null>(null);
+  readonly personaAck = signal<string | null>(null);
   readonly escalation = signal<{ level: number; reasons: string[] } | null>(null);
   readonly feedbackLoading = signal<boolean>(false);
   readonly feedbackResult = signal<any | null>(null);
@@ -238,6 +239,8 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
       this.lastTone.set(null);
     }
     this.applyAudioSettings();
+    // Start a fresh conversation so the new persona never inherits earlier turns as context.
+    this.startLocalDraft();
     this.notify.show(`Switched to ${nextConfig.label}.`, 'info', 3000);
   }
 
@@ -396,6 +399,7 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     this.streamingResponse.set('');
     this.latestEmotion.set(null);
     this.lastTone.set(null);
+    this.personaAck.set(null);
     this.escalation.set(null);
     this.feedbackResult.set(null);
     this.feedbackOpen.set(false);
@@ -591,6 +595,13 @@ export class VoiceAssistantComponent implements OnInit, OnDestroy {
     switch (type) {
       case 'ready':
         this.applyAudioSettings();
+        break;
+
+      case 'config_ack':
+        // The persona the backend actually accepted for this socket.
+        if (payload.persona) {
+          this.personaAck.set(payload.persona as string);
+        }
         break;
 
       case 'state':

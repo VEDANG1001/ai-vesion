@@ -2,7 +2,7 @@
 
 from typing import Sequence
 
-from app.ai.personas import ESCALATION_PROMPT, MARGARET_PROMPT, TONE_GUIDANCE
+from app.ai.personas import ESCALATION_PROMPT, MARGARET_PROMPT, PERSONA_REMINDERS, TONE_GUIDANCE
 from app.schemas.emotion import EmotionLabel
 
 MOODAI_SYSTEM_PROMPT = """You are MoodAI, an intelligent, natural, real-time voice assistant.
@@ -107,7 +107,13 @@ def build_system_messages(
     escalated: bool = False,
     trainer_contact: str = "",
 ) -> list[dict[str, str]]:
-    """Build the system prompt plus per-turn vocal emotion and optional memory context."""
+    """
+    Build the system prompt as ONE system message.
+
+    Persona, tone rule, emotion context and memory are sections of a single message, in that
+    order. Splitting them into several system messages let the later ones outrank the character
+    and pushed the model back toward generic assistant register.
+    """
     if escalated:
         escalation_content = ESCALATION_PROMPT
         if trainer_contact:
@@ -115,11 +121,11 @@ def build_system_messages(
         return [{"role": "system", "content": escalation_content}]
 
     base_prompt = PERSONA_PROMPTS.get(persona, MOODAI_SYSTEM_PROMPT)
-    messages: list[dict[str, str]] = [{"role": "system", "content": base_prompt}]
+    sections: list[str] = [base_prompt]
 
     if persona == "margaret" and tone:
         tone_note = TONE_GUIDANCE.get(tone, TONE_GUIDANCE["neutral"])
-        messages.append({"role": "system", "content": f"[Student tone guidance]\n{tone_note}"})
+        sections.append(f"[Student tone guidance]\n{tone_note}")
 
     if is_uncertain:
         emotion_context = (
@@ -136,20 +142,19 @@ def build_system_messages(
             f"(confidence: {confidence:.2f}, intensity: {intensity:.2f}).\n"
             f"Style guidance: {guidance}"
         )
-
-    messages.append({"role": "system", "content": emotion_context})
+    sections.append(emotion_context)
 
     if personal_memories:
         facts = "\n".join(f"- {m}" for m in personal_memories)
-        messages.append(
-            {
-                "role": "system",
-                "content": (
-                    "[Optional user-consented personal memory]\n"
-                    f"{facts}\n"
-                    "Use only when naturally relevant to the user's request."
-                ),
-            }
+        sections.append(
+            "[Optional user-consented personal memory]\n"
+            f"{facts}\n"
+            "Use only when naturally relevant to the user's request."
         )
 
-    return messages
+    # Last section on purpose: the closing instruction carries the most weight, so the character
+    # is re-asserted after the tone, emotion and memory context rather than only at the top.
+    reminder = PERSONA_REMINDERS.get(persona, PERSONA_REMINDERS["assistant"])
+    sections.append(f"[Stay in role]\n{reminder}")
+
+    return [{"role": "system", "content": "\n\n".join(sections)}]

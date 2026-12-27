@@ -30,7 +30,7 @@ export const PERSONA_CONFIG: Record<PersonaMode, PersonaConfig> = {
     label: 'Margaret (Care Scenario)',
     pillLabel: 'Margaret',
     description: 'Training scenario: Margaret, 82, mild memory loss, reluctant to shower.',
-    defaultVoice: 'en-US-AvaMultilingualNeural',
+    defaultVoice: 'en-IN-NeerjaExpressiveNeural',
   },
 };
 
