@@ -7,11 +7,11 @@ from app.schemas.emotion import EmotionResult
 StudentTone = Literal["rushed", "patient", "neutral"]
 
 # Classify student tone strictly from pitch (F0 mean in Hz):
-# - 0 < pitch_mean_hz < 170    -> patient
-# - 170 <= pitch_mean_hz <= 210 -> neutral
+# - 0 < pitch_mean_hz < 175    -> patient
+# - 175 <= pitch_mean_hz <= 210 -> neutral
 # - pitch_mean_hz > 210        -> rushed
 # - no vocal pitch detected    -> neutral
-PITCH_PATIENT_MAX_HZ = 170.0
+PITCH_PATIENT_MAX_HZ = 175.0
 PITCH_RUSHED_MIN_HZ = 210.0
 
 

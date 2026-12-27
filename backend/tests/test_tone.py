@@ -36,14 +36,14 @@ def _result(
 
 
 class PitchOnlyToneTests(unittest.TestCase):
-    """Pitch thresholds: <170 patient, 170-210 neutral, >210 rushed."""
+    """Pitch thresholds: <175 patient, 175-210 neutral, >210 rushed."""
 
-    def test_below_170_reads_patient(self) -> None:
+    def test_below_175_reads_patient(self) -> None:
         self.assertEqual(classify_student_tone(_result(pitch_hz=140.0)), "patient")
-        self.assertEqual(classify_student_tone(_result(pitch_hz=169.9)), "patient")
+        self.assertEqual(classify_student_tone(_result(pitch_hz=174.9)), "patient")
 
-    def test_between_170_and_210_reads_neutral(self) -> None:
-        self.assertEqual(classify_student_tone(_result(pitch_hz=170.0)), "neutral")
+    def test_between_175_and_210_reads_neutral(self) -> None:
+        self.assertEqual(classify_student_tone(_result(pitch_hz=175.0)), "neutral")
         self.assertEqual(classify_student_tone(_result(pitch_hz=190.0)), "neutral")
         self.assertEqual(classify_student_tone(_result(pitch_hz=210.0)), "neutral")
 
